@@ -233,7 +233,7 @@ function GrimoireSection({ dark }: { dark: boolean }) {
       <div style={card}>
         <p style={{ fontFamily: "Alegreya Sans, serif", fontSize: 10, textTransform: "uppercase", letterSpacing: "0.15em", color: muted, marginBottom: 12 }}>Typography</p>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <p style={{ fontFamily: "Marcellus, serif", fontSize: 28, color: fg, margin: 0, lineHeight: 1.1 }}>The Dragon's Lair</p>
+          <p style={{ fontFamily: "Marcellus, serif", fontSize: 28, color: fg, margin: 0, lineHeight: 1.1 }}>The Dragon&apos;s Lair</p>
           <p style={{ fontFamily: "Marcellus, serif", fontSize: 18, color: fg, margin: 0, letterSpacing: "0.02em" }}>Encounter — Round 3</p>
           <p style={{ fontFamily: "Alegreya Sans, serif", fontSize: 14, color: fg, margin: 0, lineHeight: 1.6, maxWidth: 360 }}>
             The red dragon rises from the rubble, wings spread wide. Each player must make a DC 16 Wisdom saving throw.
@@ -549,7 +549,7 @@ function ObsidianSection() {
       <div style={card}>
         <p style={{ fontFamily: "Alegreya Sans, serif", fontSize: 10, textTransform: "uppercase", letterSpacing: "0.15em", color: O.muted, marginBottom: 12 }}>Typography</p>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <p style={{ fontFamily: "Marcellus, serif", fontSize: 28, color: O.fg, margin: 0, lineHeight: 1.1 }}>The Dragon's Lair</p>
+          <p style={{ fontFamily: "Marcellus, serif", fontSize: 28, color: O.fg, margin: 0, lineHeight: 1.1 }}>The Dragon&apos;s Lair</p>
           <p style={{ fontFamily: "Marcellus, serif", fontSize: 18, color: O.accent, margin: 0, letterSpacing: "0.02em" }}>Encounter — Round 3</p>
           <p style={{ fontFamily: "Alegreya Sans, serif", fontSize: 14, color: O.fgSub, margin: 0, lineHeight: 1.6, maxWidth: 360 }}>
             The red dragon rises from the rubble, wings spread wide. Each player must make a DC 16 Wisdom saving throw.

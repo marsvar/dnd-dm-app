@@ -20,8 +20,11 @@ Dungeon Masters running tabletop D&D sessions who want a fast, reliable digital 
 
 ```bash
 npm install
+cp .env.example .env.local
 npm run dev
 ```
+
+Before starting, set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local`. Without them, DM pages return a 500 error. Invites also need `SUPABASE_SERVICE_ROLE_KEY` (server-only; never expose it to the browser). Supabase pauses inactive Free Plan projects, so resume the project if login stops working.
 
 Open [http://localhost:3000](http://localhost:3000).
 
