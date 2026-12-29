@@ -38,6 +38,10 @@ type AppRoll = {
   damageDice: RolledDie[];
 };
 
+type OnDamage = (targetId: string, amount: number) => string | null;
+type IsApplied = (eventId: string) => boolean;
+type Applied = { eventId: string | null; text: string };
+
 interface Props {
   attacks: Attack[];
   /** Called once for each finished attack, before any damage is applied. */
@@ -45,8 +49,10 @@ interface Props {
   /** Saves an attack without applying it. Players send it to the DM. */
   saveLabel?: string;
   targets?: AttackTarget[];
-  /** Only the DM applies damage. */
-  onDamage?: (targetId: string, amount: number) => void;
+  /** Only the DM applies damage. Returns the id of the damage event. */
+  onDamage?: OnDamage;
+  /** False once the damage event is undone, so the damage can be applied again. */
+  isApplied?: IsApplied;
   /** Shown on attacks the DM typed in. */
   onRemove?: (attackId: string) => void;
   removableIds?: string[];
@@ -57,7 +63,7 @@ export function useDiceMode() {
 }
 
 export function AttackRoller({
-  attacks, onAttack, saveLabel = "Save roll", targets, onDamage, onRemove, removableIds = [],
+  attacks, onAttack, saveLabel = "Save roll", targets, onDamage, isApplied, onRemove, removableIds = [],
 }: Props) {
   const [mode, setMode] = useDiceMode();
   const [style, setStyle] = useState<RollStyle>("normal");
@@ -172,6 +178,7 @@ export function AttackRoller({
                   roll={roll}
                   target={target}
                   onDamage={onDamage}
+                  isApplied={isApplied}
                 />
               )}
               {isOpen && (
@@ -180,6 +187,7 @@ export function AttackRoller({
                   style={style}
                   target={target}
                   onDamage={onDamage}
+                  isApplied={isApplied}
                   saveLabel={saveLabel}
                   onAttack={(rolls) => onAttack({ ...resultBase(attack), mode: "manual", ...rolls })}
                 />
@@ -217,11 +225,12 @@ export function Outcome({ outcome, ac }: { outcome: AttackOutcome; ac: number | 
 }
 
 function AppRollResult({
-  roll, target, onDamage,
+  roll, target, onDamage, isApplied,
 }: {
   roll: AppRoll;
   target: AttackTarget | null;
-  onDamage?: (targetId: string, amount: number) => void;
+  onDamage?: OnDamage;
+  isApplied?: IsApplied;
 }) {
   const [isSettled, setIsSettled] = useState(false);
   const { attack, d20s, damageDice, style } = roll;
@@ -253,31 +262,43 @@ function AppRollResult({
           <Outcome outcome={outcome} ac={target?.ac ?? null} />
         </div>
         {onDamage && (
-          <ApplyDamage amount={damage} target={target} isMiss={outcome === "miss"} onDamage={onDamage} />
+          <ApplyDamage
+            amount={damage}
+            target={target}
+            isMiss={outcome === "miss"}
+            onDamage={onDamage}
+            isApplied={isApplied}
+          />
         )}
       </div>
     </div>
   );
 }
 
+const isUndone = (applied: Applied | null, isApplied?: IsApplied) =>
+  Boolean(applied?.eventId && isApplied && !isApplied(applied.eventId));
+
 /** The app suggests, the DM decides: a miss can still be applied. */
 function ApplyDamage({
-  amount, target, isMiss, onDamage,
+  amount, target, isMiss, onDamage, isApplied,
 }: {
   amount: number;
   target: AttackTarget | null;
   isMiss: boolean;
-  onDamage: (targetId: string, amount: number) => void;
+  onDamage: OnDamage;
+  isApplied?: IsApplied;
 }) {
-  const [applied, setApplied] = useState<string | null>(null);
-  if (applied) return <p role="status" className="text-sm font-bold text-foreground">{applied}</p>;
+  const [applied, setApplied] = useState<Applied | null>(null);
+  if (applied && !isUndone(applied, isApplied)) {
+    return <p role="status" className="text-sm font-bold text-foreground">{applied.text}</p>;
+  }
   if (!target) return <p className="text-sm text-muted">Choose a target to apply the damage.</p>;
   if (amount <= 0) return <p className="text-sm text-muted">No damage to apply.</p>;
 
   const half = Math.floor(amount / 2);
   const deal = (n: number) => {
-    onDamage(target.id, n);
-    setApplied(`${n} damage applied to ${target.name}.`);
+    const eventId = onDamage(target.id, n);
+    setApplied({ eventId, text: `${n} damage applied to ${target.name}.` });
   };
   return (
     <div className="flex flex-wrap gap-2">
@@ -300,19 +321,34 @@ function ApplyDamage({
 }
 
 function OwnDiceForm({
-  attack, style, target, saveLabel, onAttack, onDamage,
+  attack, style, target, saveLabel, onAttack, onDamage, isApplied,
 }: {
   attack: Attack;
   style: RollStyle;
   target: AttackTarget | null;
   saveLabel: string;
   onAttack: (rolls: Pick<AttackResult, "attack" | "damage">) => void;
-  onDamage?: (targetId: string, amount: number) => void;
+  onDamage?: OnDamage;
+  isApplied?: IsApplied;
 }) {
   const [d20Text, setD20Text] = useState("");
   const [damageText, setDamageText] = useState("");
   const [done, setDone] = useState<string | null>(null);
+  // Rolls already recorded for the attack in the fields, so they are not recorded twice.
+  const [isAttackSaved, setIsAttackSaved] = useState(false);
+  const [isDamageSaved, setIsDamageSaved] = useState(false);
+  const [applied, setApplied] = useState<(Applied & { d20Text: string; damageText: string }) | null>(null);
   const id = useId();
+
+  // Undo brings the numbers back, so the DM can pick another target or half damage.
+  if (applied && isUndone(applied, isApplied)) {
+    setApplied(null);
+    setDone(null);
+    setD20Text(applied.d20Text);
+    setDamageText(applied.damageText);
+    setIsAttackSaved(true);
+    setIsDamageSaved(true);
+  }
 
   const { toHit } = attack;
   const d20 = d20Text === "" ? null : Number(d20Text);
@@ -330,38 +366,60 @@ function OwnDiceForm({
     : isDamageValid ? damageTotal(attack.damage, diceSum) : null;
   const { bonus } = attack.damage;
 
+  const isMiss = outcome === "miss";
+  const isMissOnly = isMiss && !isDamageValid;
+
   const finish = (dealt: number | null) => {
-    onAttack({
-      attack: toHit !== null && isD20Valid
-        ? { formula: attackFormula(toHit, style), rawRolls: [d20], total: d20 + toHit, d20 }
-        : null,
-      damage: dealt !== null && damage !== null
-        ? { formula: formatDamage({ dice, bonus }), rawRolls: isDamageValid ? [diceSum] : [], total: damage }
-        : null,
-    });
+    const attackRoll = toHit !== null && isD20Valid && !isAttackSaved
+      ? { formula: attackFormula(toHit, style), rawRolls: [d20], total: d20 + toHit, d20 }
+      : null;
+    const damageRoll = dealt !== null && damage !== null && !isDamageSaved
+      ? { formula: formatDamage({ dice, bonus }), rawRolls: isDamageValid ? [diceSum] : [], total: damage }
+      : null;
+    if (attackRoll || damageRoll) onAttack({ attack: attackRoll, damage: damageRoll });
+
+    // Only the d20 so far: keep it, because a critical hit changes which damage dice to roll.
+    if (damage === null && !isMissOnly) {
+      setIsAttackSaved(true);
+      setDone("Attack roll saved. Enter the damage dice if it hits.");
+      return;
+    }
     if (dealt !== null && target && onDamage) {
-      onDamage(target.id, dealt);
-      setDone(`${dealt} damage applied to ${target.name}.`);
+      const eventId = onDamage(target.id, dealt);
+      const text = `${dealt} damage applied to ${target.name}.`;
+      setApplied({ eventId, text, d20Text, damageText });
+      setDone(text);
     } else {
       setDone("Done. Enter new numbers to attack again.");
     }
     setD20Text("");
     setDamageText("");
+    setIsAttackSaved(false);
+    setIsDamageSaved(false);
   };
 
-  const isMiss = outcome === "miss";
-  const isMissOnly = isMiss && !isDamageValid;
   const canApply = Boolean(target && onDamage) && damage !== null && damage > 0 && !isMissOnly;
-  const hasEntry = isD20Valid || isDamageValid;
+  const hasEntry = (isD20Valid && !isAttackSaved) || (isDamageValid && !isDamageSaved);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (canApply) finish(damage);
     else if (hasEntry) finish(isMissOnly ? null : damage);
   };
-  const edit = (set: (text: string) => void) => (text: string) => {
+  const editD20 = (text: string) => {
+    // A new number after a saved roll is a new attack.
+    if (isAttackSaved) setDamageText("");
+    setIsAttackSaved(false);
+    setIsDamageSaved(false);
+    setApplied(null);
     setDone(null);
-    set(text);
+    setD20Text(text);
+  };
+  const editDamage = (text: string) => {
+    setIsDamageSaved(false);
+    setApplied(null);
+    setDone(null);
+    setDamageText(text);
   };
 
   return (
@@ -381,7 +439,7 @@ function OwnDiceForm({
           }
           label="d20 shows"
           value={d20Text}
-          onChange={edit(setD20Text)}
+          onChange={editD20}
           warning={d20 !== null && !isD20Valid ? "Enter the number on the die, 1 to 20." : null}
           result={
             isD20Valid && (
@@ -406,7 +464,7 @@ function OwnDiceForm({
           }
           label="Dice total"
           value={damageText}
-          onChange={edit(setDamageText)}
+          onChange={editDamage}
           warning={
             isOutsideRange
               ? `${formatDice(dice)} gives ${range.min} to ${range.max}. Leave out the bonus.`

@@ -110,10 +110,11 @@ type AppStore = {
   startEncounter: (encounterId: string) => void;
   stopEncounter: (encounterId: string) => void;
   advanceEncounterTurn: (encounterId: string, direction: 1 | -1) => void;
+  /** Returns the id of the new event, so a caller can see whether it is later undone. */
   dispatchEncounterEvent: (
     encounterId: string,
     event: EncounterEventInput
-  ) => void;
+  ) => string;
   undoEncounterEvent: (encounterId: string) => void;
   addNote: (note: Omit<Note, "id" | "createdAt">) => void;
   updateNote: (id: string, updates: Partial<Note>) => void;
@@ -759,6 +760,7 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
           log: [...prev.log, autoEntry],
         };
       });
+      return fullEvent.id;
     },
     []
   );

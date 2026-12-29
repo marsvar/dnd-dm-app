@@ -20,7 +20,8 @@ interface Props {
   attacker: EncounterParticipant;
   /** From the character's weapons or the monster's stat block. */
   attacks: Attack[];
-  onDamage: (participantId: string, amount: number) => void;
+  /** Returns the id of the damage event. */
+  onDamage: (participantId: string, amount: number) => string | null;
 }
 
 export function AttackPanel({ encounter, attacker, attacks, onDamage }: Props) {
@@ -47,6 +48,7 @@ export function AttackPanel({ encounter, attacker, attacks, onDamage }: Props) {
         attacks={[...attacks, ...own]}
         targets={targets}
         onDamage={onDamage}
+        isApplied={(eventId) => encounter.eventLog.some((e) => e.id === eventId)}
         onAttack={(result) => {
           for (const roll of rollsOf(result)) {
             dispatchEncounterEvent(encounter.id, { t: "ROLL_RECORDED", actorId: attacker.id, ...roll });
