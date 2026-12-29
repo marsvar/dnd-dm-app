@@ -1,12 +1,12 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { TooltipProvider } from "../../components/ui";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   AppState,
   Campaign,
-  CampaignMember,
   Encounter,
   EncounterBaseline,
   EncounterParticipant,
@@ -29,224 +29,8 @@ import type { EncounterEvent, EncounterEventInput } from "../engine/encounterEve
 import { applyEncounterEvent } from "../engine/applyEncounterEvent";
 import { canStartCombat, deleteCampaignFromState } from "../engine/campaignReducers";
 import { buildPlayerViewSnapshot } from "../engine/playerViewProjection";
-import { buildStateFromRows, type DbEncounterEventRow, type DbPcAssignmentRow } from "./normalizedState";
-import {
-  beginRemoteLoad,
-  finishRemoteLoad,
-  getRemoteWriteMode,
-  type RemoteLoad,
-} from "./remoteSync";
-import type { DbCampaignRow } from "../supabase/queries/campaigns";
-import type { DbPcRow } from "../supabase/queries/pcs";
-import type { DbEncounterRow } from "../supabase/queries/encounters";
-import type { DbNoteRow } from "../supabase/queries/notes";
-import type { DbLogRow } from "../supabase/queries/log";
-
-// ── Normalized persistence helpers ─────────────────────────────────────────
-
-async function fetchNormalizedState(
-  supabase: SupabaseClient
-): Promise<AppState | null> {
-  const [campaignsRes, pcsRes, assignmentsRes, encountersRes, eventsRes, notesRes, logRes] =
-    await Promise.all([
-      supabase.from("campaigns").select("id, name, description, created_at"),
-      supabase
-        .from("pcs")
-        .select("id, campaign_id, name, data, created_by, created_at"),
-      supabase.from("pc_assignments").select("pc_id, campaign_id, user_id, assigned_at"),
-      supabase
-        .from("encounters")
-        .select("id, campaign_id, name, location, status, baseline, created_at"),
-      supabase
-        .from("encounter_events")
-        .select("encounter_id, event, created_at")
-        .order("created_at", { ascending: true }),
-      supabase.from("notes")
-        .select("id, campaign_id, title, body, tags, created_at"),
-      supabase
-        .from("log_entries")
-        .select("id, campaign_id, encounter_id, text, timestamp, created_at, source"),
-    ]);
-
-  if (
-    campaignsRes.error ||
-    pcsRes.error ||
-    assignmentsRes.error ||
-    encountersRes.error ||
-    eventsRes.error ||
-    notesRes.error ||
-    logRes.error
-  ) {
-    return null;
-  }
-
-  return buildStateFromRows({
-    campaigns: (campaignsRes.data ?? []) as DbCampaignRow[],
-    pcs: (pcsRes.data ?? []) as DbPcRow[],
-    pcAssignments: (assignmentsRes.data ?? []) as DbPcAssignmentRow[],
-    encounters: (encountersRes.data ?? []) as DbEncounterRow[],
-    encounterEvents: (eventsRes.data ?? []) as DbEncounterEventRow[],
-    notes: (notesRes.data ?? []) as DbNoteRow[],
-    logEntries: (logRes.data ?? []) as DbLogRow[],
-    seed: seedState,
-  });
-}
-
-async function deleteOrphans(
-  supabase: SupabaseClient,
-  table: string,
-  idField: string,
-  desiredIds: string[]
-) {
-  const { data } = await supabase.from(table).select(idField);
-  const existing = ((data ?? []) as unknown as Array<Record<string, unknown>>).map((row) =>
-    String(row[idField])
-  );
-  const desired = new Set(desiredIds);
-  const orphans = existing.filter((id) => !desired.has(id));
-  if (orphans.length > 0) {
-    await supabase.from(table).delete().in(idField, orphans);
-  }
-}
-
-async function persistNormalizedState(
-  supabase: SupabaseClient,
-  state: AppState,
-  userId: string,
-  allowDeletes: boolean
-) {
-  const persistable = getPersistableState(state);
-  const pcCampaignMap = new Map(
-    persistable.campaignMembers.map((member) => [member.pcId, member.campaignId])
-  );
-  const defaultCampaignId =
-    persistable.activeCampaignId ?? persistable.campaigns[0]?.id ?? null;
-
-  if (persistable.campaigns.length > 0) {
-    await supabase.from("campaigns").upsert(
-      persistable.campaigns.map((campaign) => ({
-        id: campaign.id,
-        dm_user_id: userId,
-        name: campaign.name,
-        description: campaign.description ?? null,
-        created_at: campaign.createdAt,
-      })),
-      { onConflict: "id" }
-    );
-  }
-
-  if (persistable.pcs.length > 0) {
-    await supabase.from("pcs").upsert(
-      persistable.pcs
-        .map((pc) => {
-          const campaignId = pcCampaignMap.get(pc.id) ?? defaultCampaignId;
-          if (!campaignId) return null;
-          return {
-            id: pc.id,
-            campaign_id: campaignId,
-            name: pc.name,
-            data: pc as unknown as Record<string, unknown>,
-            created_by: userId,
-          };
-        })
-        .filter(
-          (row): row is {
-            id: string;
-            campaign_id: string;
-            name: string;
-            data: Record<string, unknown>;
-            created_by: string;
-          } => Boolean(row)
-        ),
-      { onConflict: "id" }
-    );
-  }
-
-  if (persistable.campaignMembers.length > 0) {
-    await supabase.from("pc_assignments").upsert(
-      persistable.campaignMembers.map((member) => ({
-        pc_id: member.pcId,
-        campaign_id: member.campaignId,
-        user_id: userId,
-      })),
-      { onConflict: "pc_id" }
-    );
-  }
-
-  if (persistable.encounters.length > 0) {
-    await supabase.from("encounters").upsert(
-      persistable.encounters.map((encounter) => ({
-        id: encounter.id,
-        campaign_id: encounter.campaignId ?? null,
-        name: encounter.name,
-        location: encounter.location ?? null,
-        status:
-          encounter.status === "completed"
-            ? "completed"
-            : encounter.isRunning
-              ? "active"
-              : "planned",
-        baseline: getEncounterBaseline(encounter),
-      })),
-      { onConflict: "id" }
-    );
-
-    for (const encounter of persistable.encounters) {
-      await supabase.from("encounter_events").delete().eq("encounter_id", encounter.id);
-      if (encounter.eventLog.length > 0) {
-        await supabase.from("encounter_events").insert(
-          encounter.eventLog.map((event) => ({
-            encounter_id: encounter.id,
-            event,
-          }))
-        );
-      }
-    }
-  }
-
-  if (persistable.notes.length > 0) {
-    await supabase.from("notes").upsert(
-      persistable.notes.map((note) => ({
-        id: note.id,
-        campaign_id: note.campaignId ?? persistable.activeCampaignId,
-        title: note.title,
-        body: note.body,
-        tags: note.tags,
-        created_at: note.createdAt,
-      })),
-      { onConflict: "id" }
-    );
-  }
-
-  if (persistable.log.length > 0) {
-    await supabase.from("log_entries").upsert(
-      persistable.log.map((entry) => ({
-        id: entry.id,
-        campaign_id: entry.campaignId ?? persistable.activeCampaignId,
-        encounter_id: entry.encounterId ?? null,
-        text: entry.text,
-        timestamp: entry.timestamp,
-        source: entry.source ?? "manual",
-      })),
-      { onConflict: "id" }
-    );
-  }
-
-  // Rows missing locally are only orphans if the remote state was loaded first.
-  if (!allowDeletes) return;
-
-  await deleteOrphans(supabase, "campaigns", "id", persistable.campaigns.map((c) => c.id));
-  await deleteOrphans(supabase, "pcs", "id", persistable.pcs.map((pc) => pc.id));
-  await deleteOrphans(supabase, "encounters", "id", persistable.encounters.map((e) => e.id));
-  await deleteOrphans(supabase, "notes", "id", persistable.notes.map((n) => n.id));
-  await deleteOrphans(supabase, "log_entries", "id", persistable.log.map((l) => l.id));
-  await deleteOrphans(
-    supabase,
-    "pc_assignments",
-    "pc_id",
-    persistable.campaignMembers.map((m) => m.pcId)
-  );
-}
+import { assignCloudIds, getEncounterBaseline, type Ledger } from "./cloudRows";
+import { createCloudSync, type CloudStatus, type CloudSync } from "./cloudSync";
 
 async function upsertPlayerView(
   supabase: SupabaseClient,
@@ -303,11 +87,10 @@ type AppStore = {
   state: AppState;
   hydrated: boolean;
   syncing: boolean;
-  /**
-   * Connect to a DM's game as an unauthenticated player.
-   * Stores the DM's userId in localStorage and fetches their app state from
-   * Supabase, hydrating the store for the player view.
-   */
+  /** Whether local changes have reached the cloud. */
+  cloudStatus: CloudStatus;
+  retryCloudSync: () => void;
+  /** Refresh from the cloud after a player opens the DM's link. */
   connectToGame: (dmUserId: string) => Promise<void>;
   addMonster: (monster: Omit<Monster, "id" | "source"> & { source?: Monster["source"] }) => void;
   updateMonster: (id: string, updates: Partial<Monster>) => void;
@@ -349,6 +132,7 @@ type AppStore = {
 };
 
 const STORAGE_KEY = "dnd_dm_app_v1";
+const LEDGER_KEY = "dnd_dm_app_cloud_v1";
 
 const AppStoreContext = createContext<AppStore | null>(null);
 
@@ -356,7 +140,10 @@ const createId = () => {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
     return crypto.randomUUID();
   }
-  return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  // randomUUID needs a secure context. The cloud only accepts UUIDs, so build one.
+  return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
+    (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16)
+  );
 };
 
 const normalizeVisual = (visual?: ParticipantVisual): ParticipantVisual => ({
@@ -371,65 +158,6 @@ const normalizeParticipant = (
   visual: normalizeVisual(participant.visual),
   deathSaves: participant.deathSaves ?? null,
 });
-
-const shouldPersistPc = (pc: Pc) => pc.persistToCloud !== false;
-
-const getPersistableState = (state: AppState): AppState => {
-  const pcs = state.pcs.filter(shouldPersistPc);
-  if (pcs.length === state.pcs.length) return state;
-  const persistedPcIds = new Set(pcs.map((pc) => pc.id));
-  return {
-    ...state,
-    pcs,
-    campaignMembers: state.campaignMembers.filter((m) => persistedPcIds.has(m.pcId)),
-  };
-};
-
-const mergeLocalOnlyPcs = (remote: AppState, local: AppState): AppState => {
-  // Preserve two categories of local PCs that remote fetch should not clobber:
-  //   (a) explicitly local-only PCs (persistToCloud === false) — never synced
-  //   (b) newly added PCs that exist locally but haven't reached Supabase yet
-  //       (race condition: user adds a PC, INITIAL_SESSION fetch completes before
-  //        the 500ms debounced sync fires, wiping the new PC from state)
-  const remotePcIds = new Set(remote.pcs.map((pc) => pc.id));
-  const pcsToMerge = local.pcs.filter(
-    (pc) => pc.persistToCloud === false || !remotePcIds.has(pc.id)
-  );
-  if (pcsToMerge.length === 0) return remote;
-  const mergeIds = new Set(pcsToMerge.map((pc) => pc.id));
-  return {
-    ...remote,
-    pcs: [
-      ...remote.pcs.filter((pc) => !mergeIds.has(pc.id)),
-      ...pcsToMerge,
-    ],
-    campaignMembers: [
-      ...remote.campaignMembers.filter((m) => !mergeIds.has(m.pcId)),
-      ...local.campaignMembers.filter((m) => mergeIds.has(m.pcId)),
-    ],
-  };
-};
-
-const getEncounterBaseline = (encounter: Encounter): EncounterBaseline => {
-  if (encounter.eventLogBase) {
-    // Patch campaignId back in for baselines saved before this field was included
-    // (backwards-compat: encounters that ran before this fix lost campaignId from their baseline)
-    if (!encounter.eventLogBase.campaignId && encounter.campaignId) {
-      return { ...encounter.eventLogBase, campaignId: encounter.campaignId };
-    }
-    return encounter.eventLogBase;
-  }
-  return {
-    id: encounter.id,
-    name: encounter.name,
-    location: encounter.location,
-    campaignId: encounter.campaignId,
-    round: Math.max(1, encounter.round || 1),
-    isRunning: false,
-    activeParticipantId: null,
-    participants: encounter.participants,
-  };
-};
 
 const rebuildEncounterFromEvents = (
   baseline: EncounterBaseline,
@@ -446,14 +174,8 @@ const rebuildEncounterFromEvents = (
   };
 };
 
-/**
- * Apply migrations and normalize a raw parsed AppState object.
- * Used both by the localStorage loader and the Supabase remote loader.
- */
+/** Fills in fields that older saves and cloud rows may lack. */
 const normalizeState = (parsed: AppState): AppState => {
-  if (!parsed.version || parsed.version !== seedState.version) {
-    return seedState;
-  }
   const parsedMonsters = Array.isArray(parsed.monsters) ? parsed.monsters : [];
   const parsedPcs = Array.isArray(parsed.pcs) ? parsed.pcs : seedState.pcs;
   const missingSeedMonsters = seedState.monsters.filter(
@@ -482,24 +204,13 @@ const normalizeState = (parsed: AppState): AppState => {
       if (!visual.imageUrl && seed?.visual?.imageUrl) {
         visual.imageUrl = seed.visual.imageUrl;
       }
-      // Migrate legacy seed monster image paths to the new public/monsters assets.
-      if (
-        visual.imageUrl?.startsWith("/images/monsters/") &&
-        seed?.visual?.imageUrl
-      ) {
-        visual.imageUrl = seed.visual.imageUrl;
-      }
       return { ...monster, visual };
     }),
     pcs: parsedPcs.map((pc) => ({
       ...pc,
       visual: normalizeVisual(pc.visual),
-      // Migration: backfill skillProficiencies for PCs saved before this field existed
+      // v7: backfill skillProficiencies
       skillProficiencies: pc.skillProficiencies ?? { ...DEFAULT_SKILL_PROFICIENCIES },
-      // Migration: backfill pin for PCs saved before this field existed
-      pin: pc.pin ?? null,
-      // Migration: default persistToCloud for older PCs
-      persistToCloud: pc.persistToCloud ?? true,
       // v8: backfill new required fields
       deathSaves: pc.deathSaves ?? { ...DEFAULT_DEATH_SAVES },
       currency: pc.currency ?? { ...DEFAULT_CURRENCY },
@@ -515,76 +226,64 @@ const normalizeState = (parsed: AppState): AppState => {
   };
 };
 
-const loadState = (): AppState => {
-  if (typeof window === "undefined") {
-    return seedState;
-  }
+/** The saved local state, or null when there is none we can use. */
+const readLocalState = (): AppState | null => {
+  if (typeof window === "undefined") return null;
   const raw = window.localStorage.getItem(STORAGE_KEY);
-  if (!raw) {
-    return seedState;
-  }
+  if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as AppState;
-    if (!parsed.version || parsed.version !== seedState.version) {
-      return seedState;
-    }
-    const parsedMonsters = Array.isArray(parsed.monsters) ? parsed.monsters : [];
-    const parsedPcs = Array.isArray(parsed.pcs) ? parsed.pcs : seedState.pcs;
-    const missingSeedMonsters = seedState.monsters.filter(
-      (monster) => !parsedMonsters.some((existing) => existing.id === monster.id)
-    );
-    // Build a lookup so SRD seed images can be applied to existing saved monsters
-    // that don't yet have a user-set imageUrl.
-    const seedById = Object.fromEntries(seedState.monsters.map((m) => [m.id, m]));
-    const normalizedEncounters = (parsed.encounters ?? []).map((encounter) => ({
-      ...encounter,
-      eventLog: Array.isArray(encounter.eventLog) ? encounter.eventLog : [],
-      participants: Array.isArray(encounter.participants)
-        ? encounter.participants.map(normalizeParticipant)
-        : [],
-    }));
-    return {
-      ...seedState,
-      ...parsed,
-      campaigns: Array.isArray(parsed.campaigns) ? parsed.campaigns : [],
-      campaignMembers: Array.isArray(parsed.campaignMembers) ? parsed.campaignMembers : [],
-      activeCampaignId: parsed.activeCampaignId ?? null,
-      monsters: [...parsedMonsters, ...missingSeedMonsters].map((monster) => {
-        const seed = seedById[monster.id];
-        // Apply seed imageUrl as a default only when the user hasn't set their own.
-        const visual = normalizeVisual(monster.visual);
-        if (!visual.imageUrl && seed?.visual?.imageUrl) {
-          visual.imageUrl = seed.visual.imageUrl;
-        }
-        return { ...monster, visual };
-      }),
-      pcs: parsedPcs.map((pc) => ({
-        ...pc,
-        visual: normalizeVisual(pc.visual),
-        // v7: backfill skillProficiencies
-        skillProficiencies: pc.skillProficiencies ?? { ...DEFAULT_SKILL_PROFICIENCIES },
-        // v8: backfill new required fields
-        deathSaves: pc.deathSaves ?? { ...DEFAULT_DEATH_SAVES },
-        currency: pc.currency ?? { ...DEFAULT_CURRENCY },
-        features: pc.features ?? [...DEFAULT_FEATURES],
-        spellcasting: pc.spellcasting ?? { ...DEFAULT_SPELLCASTING },
-        weapons: pc.weapons ?? [...DEFAULT_WEAPONS],
-        personalityTraits: pc.personalityTraits ?? "",
-        ideals: pc.ideals ?? "",
-        bonds: pc.bonds ?? "",
-        flaws: pc.flaws ?? "",
-      })),
-      encounters: normalizedEncounters,
-    };
+    return parsed.version === seedState.version ? normalizeState(parsed) : null;
   } catch {
-    return seedState;
+    return null;
   }
 };
 
+const loadState = (): AppState => readLocalState() ?? seedState;
+
+/** First load. A ledger without usable state must go, or all cloud rows look deleted. */
+const initState = (): AppState => {
+  const local = readLocalState();
+  if (!local && typeof window !== "undefined") window.localStorage.removeItem(LEDGER_KEY);
+  return local ?? seedState;
+};
+
+const readLedger = (): Ledger | null => {
+  try {
+    const ledger = JSON.parse(window.localStorage.getItem(LEDGER_KEY) ?? "null") as Ledger | null;
+    // Without the state it describes, a ledger would make everything look deleted.
+    if (ledger?.stateVersion !== seedState.version || !readLocalState()) return null;
+    return ledger;
+  } catch {
+    return null;
+  }
+};
+
+const writeLedger = (ledger: Ledger) =>
+  window.localStorage.setItem(LEDGER_KEY, JSON.stringify(ledger));
+
+const userBackupKey = (userId: string) => `${STORAGE_KEY}:${userId}`;
+
+/** Two people may share a browser. Keep unsynced work of the one who left. */
+const switchUser = (from: Ledger, toUserId: string) => {
+  window.localStorage.setItem(
+    userBackupKey(from.userId),
+    JSON.stringify({ state: loadState(), ledger: from })
+  );
+  const raw = window.localStorage.getItem(userBackupKey(toUserId));
+  if (!raw) return null;
+  const saved = JSON.parse(raw) as { state: AppState; ledger: Ledger };
+  window.localStorage.removeItem(userBackupKey(toUserId));
+  if (saved.state.version !== seedState.version) return null;
+  return { state: normalizeState(saved.state), ledger: saved.ledger };
+};
+
 export const AppStoreProvider = ({ children }: { children: React.ReactNode }) => {
-  const [state, setState] = useState<AppState>(() => loadState());
-  const [syncing, setSyncing] = useState(false);
-  const [remoteLoad, setRemoteLoad] = useState<RemoteLoad | null>(null);
+  const [state, setState] = useState<AppState>(initState);
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus>({ kind: "off" });
+  const syncing = cloudStatus.kind === "loading";
+  const stateRef = useRef(state);
+  const cloudRef = useRef<CloudSync | null>(null);
   const hydrated = true;
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const playerViewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -596,95 +295,85 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
   const playerViewPublishedIdsRef = useRef<Set<string>>(new Set());
   const PLAYER_VIEW_OWNED_IDS_TTL = 60000;
 
-  // On mount: subscribe to auth state changes and fetch from Supabase whenever the
-  // user is authenticated (INITIAL_SESSION fires on page load if already logged in;
-  // SIGNED_IN fires when the user logs in mid-session, e.g. in a fresh incognito tab).
-  // localStorage is the fast first-paint cache; Supabase is source of truth.
+  // Keep the latest state in localStorage (instant) and the cloud (debounced).
+  // Runs before the effect below so the sync never sees an older state.
+  useEffect(() => {
+    stateRef.current = state;
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => void cloudRef.current?.save(), 500);
+  }, [state]);
+
+  // Load from the cloud whenever a user is signed in: INITIAL_SESSION fires on page
+  // load, SIGNED_IN on login and when the tab regains focus.
   useEffect(() => {
     let cancelled = false;
+    let cleanup: (() => void) | undefined;
 
-    const run = async () => {
+    void (async () => {
       const { createSupabaseClient } = await import("../supabase/client");
+      if (cancelled) return;
       const supabase = createSupabaseClient();
-
-      const fetchRemoteState = async (userId: string) => {
-        setSyncing(true);
-        setRemoteLoad((prev) => beginRemoteLoad(prev, userId));
-        let succeeded = false;
-        try {
-          const remote = await fetchNormalizedState(supabase);
-          if (!cancelled && remote) {
-            const merged = mergeLocalOnlyPcs(remote, loadState());
-            setState(merged);
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-            succeeded = true;
-          }
-        } catch {
-          // Remote fetch failure is non-fatal — continue with localStorage state.
-        } finally {
-          if (!cancelled) {
-            setRemoteLoad((prev) => finishRemoteLoad(prev, userId, succeeded));
-            setSyncing(false);
-          }
-        }
-      };
-
+      const cloud = createCloudSync({
+        supabase,
+        seed: seedState,
+        normalize: normalizeState,
+        newId: createId,
+        getState: () => stateRef.current,
+        // The ledger is written right after this, so the state it describes must
+        // already be rendered and in localStorage.
+        applyState: (update) => {
+          let from: AppState | null = null;
+          let to: AppState | null = null;
+          flushSync(() =>
+            setState((prev) => {
+              // StrictMode calls updaters twice; new ids must not differ.
+              if (!to || from !== prev) {
+                from = prev;
+                to = update(prev);
+              }
+              return to;
+            })
+          );
+          if (!to) return;
+          stateRef.current = to;
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(to));
+        },
+        withLock: async (task) => {
+          await (navigator.locks ? navigator.locks.request("dnd-cloud-sync", task) : task());
+        },
+        readLedger,
+        writeLedger,
+        switchUser,
+        onStatus: setCloudStatus,
+      });
+      cloudRef.current = cloud;
       const {
         data: { subscription },
       } = supabase.auth.onAuthStateChange((event, session) => {
-        if (
-          (event === "INITIAL_SESSION" || event === "SIGNED_IN") &&
-          session?.user
-        ) {
-          fetchRemoteState(session.user.id);
-        } else if (event === "INITIAL_SESSION" && !session?.user) {
-          // Unauthenticated page load — check for a stored DM user ID.
-          // This powers the "Player Connect" flow: the player visited
-          // /player?u=<dmUserId> at some point and we stored that ID.
-          const connectId =
-            typeof window !== "undefined"
-              ? window.localStorage.getItem(PLAYER_CONNECT_KEY)
-              : null;
-          if (connectId) {
-            // With normalized persistence, player access expects auth membership.
-            // Keep local cache if unauthenticated.
-          }
+        if ((event === "INITIAL_SESSION" || event === "SIGNED_IN") && session?.user) {
+          void cloud.signIn(session.user.id);
+        } else if (event === "SIGNED_OUT") {
+          cloud.signOut();
         }
       });
-
-      return () => {
-        cancelled = true;
+      const handleOnline = () => void cloud.retry();
+      window.addEventListener("online", handleOnline);
+      cleanup = () => {
+        window.removeEventListener("online", handleOnline);
         subscription.unsubscribe();
+        cloud.dispose();
+        cloudRef.current = null;
       };
-    };
+    })();
 
-    let cleanup: (() => void) | undefined;
-    run().then((fn) => { cleanup = fn; });
-    return () => { cancelled = true; cleanup?.(); };
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
   }, []);
 
-  // Persist every state change: immediately to localStorage, debounced to Supabase.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    // Debounced Supabase sync (500 ms) — non-blocking, non-fatal.
-    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = setTimeout(async () => {
-      try {
-        const { createSupabaseClient } = await import("../supabase/client");
-        const supabase = createSupabaseClient();
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
-
-        const writeMode = getRemoteWriteMode(remoteLoad, user.id);
-        if (writeMode === "skip") return;
-
-        await persistNormalizedState(supabase, state, user.id, writeMode === "full");
-      } catch {
-        // Sync failure is non-fatal — state is safely in localStorage.
-      }
-    }, 500);
-  }, [state, remoteLoad]);
+  const retryCloudSync = useCallback(() => void cloudRef.current?.retry(), []);
 
   useEffect(() => {
     if (syncing) return;
@@ -873,17 +562,6 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
       ...prev,
       pcs: prev.pcs.filter((pc) => pc.id !== id),
     }));
-    // Fire-and-forget: delete from entity table immediately.
-    // The orphan cleanup in syncEntityTables catches any network failures.
-    void (async () => {
-      try {
-        const { createSupabaseClient } = await import("../supabase/client");
-        const supabase = createSupabaseClient();
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) await supabase.from("pcs").delete().eq("id", id);
-        // pc_assignments cascade-deleted via FK
-      } catch { /* non-fatal */ }
-    })();
   }, []);
 
   const addEncounter = useCallback((name: string, location?: string, campaignId?: string) => {
@@ -1270,16 +948,6 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
 
   const deleteCampaign = useCallback((id: string) => {
     setState((prev) => deleteCampaignFromState(prev, id));
-    // Fire-and-forget: delete from entity table immediately.
-    // campaign_members cascade-deleted via FK.
-    void (async () => {
-      try {
-        const { createSupabaseClient } = await import("../supabase/client");
-        const supabase = createSupabaseClient();
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) await supabase.from("campaigns").delete().eq("id", id);
-      } catch { /* non-fatal */ }
-    })();
   }, []);
 
   const setActiveCampaign = useCallback((id: string | null) => {
@@ -1311,54 +979,21 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
           (m) => !(m.campaignId === campaignId && m.pcId === pcId)
         ),
       }));
-      // Fire-and-forget: delete from entity table immediately.
-      void (async () => {
-        try {
-          const { createSupabaseClient } = await import("../supabase/client");
-          const supabase = createSupabaseClient();
-          const { data: { user } } = await supabase.auth.getUser();
-          if (user) {
-            await supabase
-              .from("pc_assignments")
-              .delete()
-              .eq("campaign_id", campaignId)
-              .eq("pc_id", pcId)
-              .eq("user_id", user.id);
-          }
-        } catch { /* non-fatal */ }
-      })();
     },
     []
   );
 
   const resetState = useCallback(() => {
-    setState({ ...seedState });
+    setState(assignCloudIds(seedState, createId));
   }, []);
 
   /**
-   * Connect to a DM's game as an unauthenticated player.
-   * Called when the player visits /player?u=<dmUserId> for the first time.
-   * The DM's userId is persisted in localStorage so subsequent page loads
-   * automatically fetch the DM's state without re-entering the link.
+   * Called when a player opens /player?u=<dmUserId>. Access comes from campaign
+   * membership, so this only refreshes what the signed-in player can already see.
    */
   const connectToGame = useCallback(async (dmUserId: string) => {
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(PLAYER_CONNECT_KEY, dmUserId);
-    }
-    try {
-      const { createSupabaseClient } = await import("../supabase/client");
-      const supabase = createSupabaseClient();
-
-      const remote = await fetchNormalizedState(supabase);
-      if (remote) {
-        setState(remote);
-        if (typeof window !== "undefined") {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(remote));
-        }
-      }
-    } catch {
-      // Non-fatal — player continues with whatever state is in localStorage.
-    }
+    window.localStorage.setItem(PLAYER_CONNECT_KEY, dmUserId);
+    await cloudRef.current?.retry();
   }, []);
 
   const value = useMemo(
@@ -1366,6 +1001,8 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
       state,
       hydrated,
       syncing,
+      cloudStatus,
+      retryCloudSync,
       connectToGame,
       addMonster,
       updateMonster,
@@ -1401,6 +1038,8 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
       state,
       hydrated,
       syncing,
+      cloudStatus,
+      retryCloudSync,
       connectToGame,
       addMonster,
       updateMonster,

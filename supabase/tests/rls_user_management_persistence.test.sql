@@ -6,7 +6,7 @@ create schema if not exists tests;
 
 grant usage on schema tests to authenticated, anon;
 
-select plan(13);
+select plan(14);
 
 create temp table test_results (
   name text not null,
@@ -35,9 +35,12 @@ values (current_setting('tests.campaign_id')::uuid, current_setting('tests.dm_id
 insert into public.campaigns (id, dm_user_id, name)
 values (current_setting('tests.other_campaign_id')::uuid, current_setting('tests.dm_id')::uuid, 'Other Campaign');
 
+insert into test_results
+select 'campaign_creator_is_dm_member',
+  (select role from public.campaign_members where campaign_id = current_setting('tests.campaign_id')::uuid and user_id = current_setting('tests.dm_id')::uuid) = 'dm';
+
 insert into public.campaign_members (campaign_id, user_id, role)
 values
-  (current_setting('tests.campaign_id')::uuid, current_setting('tests.dm_id')::uuid, 'dm'),
   (current_setting('tests.campaign_id')::uuid, current_setting('tests.player_id')::uuid, 'player');
 
 insert into public.encounters (id, campaign_id, name, status)

@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Menu, X, Swords, LogOut, Shield, Link2 } from "lucide-react";
+import { Menu, X, Swords, LogOut, Shield, Link2, Cloud, CloudOff } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { cn } from "./ui";
 import { useAppStore } from "../lib/store/appStore";
+import type { CloudStatus } from "../lib/store/cloudSync";
 import { useRoleStore } from "../lib/store/roleStore";
 import { createSupabaseClient } from "../lib/supabase/client";
 
@@ -21,12 +22,52 @@ const secondaryLinks = [
   { href: "/log", label: "Log" },
 ];
 
+const cloudBadgeClass =
+  "flex items-center gap-1 whitespace-nowrap text-[0.65rem] uppercase tracking-[0.15em]";
+
+/** Tells the DM whether the session would survive losing this device. */
+const CloudStatusBadge = ({ status, onRetry }: { status: CloudStatus; onRetry: () => void }) => {
+  if (status.kind === "off") return null;
+  if (status.kind === "error") {
+    return (
+      <button
+        type="button"
+        onClick={onRetry}
+        title={`Saved on this device only. ${status.detail}`}
+        className={cn(cloudBadgeClass, "font-semibold text-[var(--diff-hard)] hover:underline")}
+      >
+        <CloudOff size={13} aria-hidden />
+        Not saved, retry
+      </button>
+    );
+  }
+  if (status.kind === "needs-campaign") {
+    return (
+      <Link
+        href="/campaigns"
+        title="Saved on this device only. Create a campaign to save to your account."
+        className={cn(cloudBadgeClass, "font-semibold text-accent hover:underline")}
+      >
+        <CloudOff size={13} aria-hidden />
+        Add a campaign to save
+      </Link>
+    );
+  }
+  const busy = status.kind !== "saved";
+  return (
+    <span role="status" className={cn(cloudBadgeClass, busy ? "text-accent" : "text-muted")}>
+      <Cloud size={13} aria-hidden className={busy ? "animate-pulse" : undefined} />
+      {status.kind === "loading" ? "Loading" : busy ? "Saving" : "Saved"}
+    </span>
+  );
+};
+
 export const Nav = () => {
   const [open, setOpen] = useState(false);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [dmUserId, setDmUserId] = useState<string | null>(null);
   const [playerLinkCopied, setPlayerLinkCopied] = useState(false);
-  const { state, syncing } = useAppStore();
+  const { state, cloudStatus, retryCloudSync } = useAppStore();
   const { activeRole, clearRole } = useRoleStore();
   const router = useRouter();
   const pathname = usePathname();
@@ -88,10 +129,14 @@ export const Nav = () => {
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-4 sm:px-8">
         {/* Wordmark */}
         <div className="flex items-center gap-3">
-        <Link href={activeRole === "dm" ? "/" : activeRole === "player" ? "/player" : "/select-role"} className="flex flex-col">
-          <span className="text-xs uppercase tracking-[0.3em] text-muted">
-            {activeRole === "dm" ? "DM Toolkit" : activeRole === "player" ? "Player View" : "D&D 5e Assistant"}
-          </span>
+        <div className="flex flex-col">
+          <div className="flex items-center gap-3">
+            <span className="whitespace-nowrap text-xs uppercase tracking-[0.3em] text-muted">
+              {activeRole === "dm" ? "DM Toolkit" : activeRole === "player" ? "Player View" : "D&D 5e Assistant"}
+            </span>
+            <CloudStatusBadge status={cloudStatus} onRetry={retryCloudSync} />
+          </div>
+          <Link href={activeRole === "dm" ? "/" : activeRole === "player" ? "/player" : "/select-role"}>
           <span className="flex items-center gap-2">
             <span className="text-xl font-semibold text-foreground" style={{ fontFamily: "var(--font-display), serif", letterSpacing: "0.01em" }}>
               Vault of Encounters
@@ -102,13 +147,8 @@ export const Nav = () => {
               </span>
             )}
           </span>
-        </Link>
-        {syncing && (
-          <span className="flex animate-pulse items-center gap-1 text-[0.6rem] uppercase tracking-[0.2em] text-accent">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-            Syncing
-          </span>
-        )}
+          </Link>
+        </div>
         </div>
 
         {/* Desktop nav — DM only */}
