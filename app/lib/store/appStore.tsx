@@ -30,6 +30,12 @@ import { applyEncounterEvent } from "../engine/applyEncounterEvent";
 import { canStartCombat, deleteCampaignFromState } from "../engine/campaignReducers";
 import { buildPlayerViewSnapshot } from "../engine/playerViewProjection";
 import { buildStateFromRows, type DbEncounterEventRow, type DbPcAssignmentRow } from "./normalizedState";
+import {
+  beginRemoteLoad,
+  finishRemoteLoad,
+  getRemoteWriteMode,
+  type RemoteLoad,
+} from "./remoteSync";
 import type { DbCampaignRow } from "../supabase/queries/campaigns";
 import type { DbPcRow } from "../supabase/queries/pcs";
 import type { DbEncounterRow } from "../supabase/queries/encounters";
@@ -106,7 +112,8 @@ async function deleteOrphans(
 async function persistNormalizedState(
   supabase: SupabaseClient,
   state: AppState,
-  userId: string
+  userId: string,
+  allowDeletes: boolean
 ) {
   const persistable = getPersistableState(state);
   const pcCampaignMap = new Map(
@@ -224,6 +231,9 @@ async function persistNormalizedState(
       { onConflict: "id" }
     );
   }
+
+  // Rows missing locally are only orphans if the remote state was loaded first.
+  if (!allowDeletes) return;
 
   await deleteOrphans(supabase, "campaigns", "id", persistable.campaigns.map((c) => c.id));
   await deleteOrphans(supabase, "pcs", "id", persistable.pcs.map((pc) => pc.id));
@@ -574,6 +584,7 @@ const loadState = (): AppState => {
 export const AppStoreProvider = ({ children }: { children: React.ReactNode }) => {
   const [state, setState] = useState<AppState>(() => loadState());
   const [syncing, setSyncing] = useState(false);
+  const [remoteLoad, setRemoteLoad] = useState<RemoteLoad | null>(null);
   const hydrated = true;
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const playerViewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -596,19 +607,25 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
       const { createSupabaseClient } = await import("../supabase/client");
       const supabase = createSupabaseClient();
 
-      const fetchRemoteState = async () => {
+      const fetchRemoteState = async (userId: string) => {
         setSyncing(true);
+        setRemoteLoad((prev) => beginRemoteLoad(prev, userId));
+        let succeeded = false;
         try {
           const remote = await fetchNormalizedState(supabase);
           if (!cancelled && remote) {
             const merged = mergeLocalOnlyPcs(remote, loadState());
             setState(merged);
             window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+            succeeded = true;
           }
         } catch {
           // Remote fetch failure is non-fatal — continue with localStorage state.
         } finally {
-          if (!cancelled) setSyncing(false);
+          if (!cancelled) {
+            setRemoteLoad((prev) => finishRemoteLoad(prev, userId, succeeded));
+            setSyncing(false);
+          }
         }
       };
 
@@ -619,7 +636,7 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
           (event === "INITIAL_SESSION" || event === "SIGNED_IN") &&
           session?.user
         ) {
-          fetchRemoteState();
+          fetchRemoteState(session.user.id);
         } else if (event === "INITIAL_SESSION" && !session?.user) {
           // Unauthenticated page load — check for a stored DM user ID.
           // This powers the "Player Connect" flow: the player visited
@@ -659,12 +676,15 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
 
-        await persistNormalizedState(supabase, state, user.id);
+        const writeMode = getRemoteWriteMode(remoteLoad, user.id);
+        if (writeMode === "skip") return;
+
+        await persistNormalizedState(supabase, state, user.id, writeMode === "full");
       } catch {
         // Sync failure is non-fatal — state is safely in localStorage.
       }
     }, 500);
-  }, [state]);
+  }, [state, remoteLoad]);
 
   useEffect(() => {
     if (syncing) return;
