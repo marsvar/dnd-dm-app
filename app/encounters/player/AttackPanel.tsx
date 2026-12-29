@@ -20,33 +20,35 @@ interface Props {
   attacker: EncounterParticipant;
   /** From the character's weapons or the monster's stat block. */
   attacks: Attack[];
+  /** Whoever is selected in the list. Null when that is the attacker. */
+  target: EncounterParticipant | null;
   /** Returns the id of the damage event. */
   onDamage: (participantId: string, amount: number) => string | null;
 }
 
-export function AttackPanel({ encounter, attacker, attacks, onDamage }: Props) {
+export function AttackPanel({ encounter, attacker, attacks, target, onDamage }: Props) {
   const { dispatchEncounterEvent } = useAppStore();
   const [extras, setExtras] = useStoredValue("dnd_dm_app_extra_attacks", NO_EXTRAS);
   const creatureKey = attacker.refId ?? attacker.id;
   const own = extras[creatureKey] ?? [];
 
-  const isFoe = (p: EncounterParticipant) => (p.kind === "monster") !== (attacker.kind === "monster");
-  const targets: AttackTarget[] = encounter.participants
-    .filter((p) => p.id !== attacker.id)
-    .sort((a, b) => Number(isFoe(b)) - Number(isFoe(a)) || a.name.localeCompare(b.name))
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      ac: p.ac,
-      detail: `AC ${p.ac ?? "–"}, ${p.currentHp ?? "–"} HP`,
-      isDown: isDefeated(p),
-    }));
-
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
+      <p className="truncate text-base">
+        <span className="text-muted">Target</span>{" "}
+        {target ? (
+          <b>
+            {target.name}, AC <span className="font-mono">{target.ac ?? "–"}</span>
+            {isDefeated(target) && " (defeated)"}
+          </b>
+        ) : (
+          <b>choose one in the list</b>
+        )}
+      </p>
       <AttackRoller
         attacks={[...attacks, ...own]}
-        targets={targets}
+        target={target && toAttackTarget(target)}
+        isSteady
         onDamage={onDamage}
         isApplied={(eventId) => encounter.eventLog.some((e) => e.id === eventId)}
         onAttack={(result) => {
@@ -65,13 +67,17 @@ export function AttackPanel({ encounter, attacker, attacks, onDamage }: Props) {
   );
 }
 
+const toAttackTarget = (p: EncounterParticipant): AttackTarget => ({
+  id: p.id, name: p.name, ac: p.ac, detail: "", isDown: isDefeated(p),
+});
+
 function AddAttack({ startOpen, onAdd }: { startOpen: boolean; onAdd: (attack: Attack) => void }) {
   const [isOpen, setIsOpen] = useState(startOpen);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) {
     return (
-      <Button variant="ghost" className="min-h-11 gap-1.5 px-2" onClick={() => setIsOpen(true)}>
+      <Button variant="ghost" className="min-h-9 gap-1.5 px-2 py-1" onClick={() => setIsOpen(true)}>
         <Plus size={16} aria-hidden /> Add another attack
       </Button>
     );
@@ -99,7 +105,7 @@ function AddAttack({ startOpen, onAdd }: { startOpen: boolean; onAdd: (attack: A
   };
 
   return (
-    <form onSubmit={submit} className="space-y-2 rounded-xl border border-black/10 p-2.5">
+    <form onSubmit={submit} className="space-y-2 rounded-lg border border-line p-2.5">
       <div>
         <FieldLabel htmlFor="extra-name" className="mb-1 normal-case tracking-normal">Attack name</FieldLabel>
         <Input id="extra-name" name="name" autoComplete="off" />

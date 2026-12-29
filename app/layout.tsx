@@ -49,7 +49,8 @@ export default async function RootLayout({
       >
         <AccessProvider>
           <AppStoreProvider>
-            <div className="min-h-screen">
+            {/* The menu on the left is only there on DM pages, and makes room for itself. */}
+            <div className="min-h-screen lg:has-[[data-rail]]:pl-[var(--rail-width)]">
               {minimalShell ? (
                 <main className="mx-auto w-full max-w-6xl px-6 pb-16 pt-16 sm:px-8">
                   {children}
@@ -57,7 +58,7 @@ export default async function RootLayout({
               ) : (
                 <>
                   <Nav />
-                  <main className="mx-auto w-full max-w-6xl px-6 pb-16 pt-16 sm:px-8">
+                  <main className="mx-auto w-full max-w-[100rem] px-4 pb-10 pt-5 sm:px-6">
                     <DmLayoutGuard>{children}</DmLayoutGuard>
                   </main>
                 </>

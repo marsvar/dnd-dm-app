@@ -28,14 +28,14 @@ export const SectionTitle = ({
   title: string;
   subtitle?: string;
 }) => (
-  <div className="mb-6 flex flex-col gap-1.5">
-    <h2 className="text-2xl font-semibold tracking-wide text-foreground sm:text-3xl">{title}</h2>
+  <div className="mb-4 flex flex-col gap-1">
+    <h2 className="text-2xl font-semibold text-foreground">{title}</h2>
     {subtitle ? <p className="text-sm leading-relaxed text-muted">{subtitle}</p> : null}
   </div>
 );
 
 export const PageShell = ({ className, ...props }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("space-y-10", className)} {...props} />
+  <div className={cn("space-y-6", className)} {...props} />
 );
 
 export const Card = ({
@@ -45,7 +45,7 @@ export const Card = ({
 }: HTMLAttributes<HTMLDivElement> & { hoverable?: boolean }) => (
   <div
     className={cn(
-      "rounded-2xl border border-black/10 bg-surface p-5 text-foreground shadow-[var(--shadow-card)]",
+      "rounded-lg border border-line bg-surface p-4 text-foreground shadow-[var(--shadow-card)]",
       "animate-[cardEnter_250ms_ease-out_both]",
       hoverable && "transition-[transform,box-shadow] duration-150 hover:-translate-y-px hover:shadow-[var(--shadow-dialog)]",
       className
@@ -55,13 +55,13 @@ export const Card = ({
 );
 
 const buttonBase =
-  "inline-flex items-center justify-center rounded-full px-4 py-2 text-sm font-semibold transition-all duration-150 active:scale-[0.96]";
+  "inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition-all duration-150 active:scale-[0.98]";
 
 const buttonVariants = {
   primary:
     "bg-accent text-[var(--on-accent)] shadow-[var(--shadow-button)] hover:bg-accent-strong active:shadow-none",
   outline:
-    "border border-black/10 bg-transparent text-foreground hover:border-accent hover:text-accent active:bg-surface-strong",
+    "border border-line bg-transparent text-foreground hover:border-accent hover:text-accent active:bg-surface-strong",
   ghost: "bg-transparent text-muted hover:text-accent active:opacity-70",
 };
 
@@ -103,7 +103,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputHTMLAttributes<HTML
     <input
       ref={ref}
       className={cn(
-        "w-full rounded-xl border border-black/10 bg-surface-strong px-3 py-2 text-sm text-foreground shadow-sm outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--ring)]",
+        "w-full rounded-lg border border-line bg-surface-strong px-3 py-2 text-sm text-foreground shadow-sm outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--ring)]",
         className
       )}
       style={{
@@ -125,7 +125,7 @@ export const Textarea = ({
 }: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
   <textarea
     className={cn(
-      "w-full rounded-xl border border-black/10 bg-surface-strong px-3 py-2 text-sm text-foreground shadow-sm outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--ring)]",
+      "w-full rounded-lg border border-line bg-surface-strong px-3 py-2 text-sm text-foreground shadow-sm outline-none transition placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-[var(--ring)]",
       className
     )}
     style={{
@@ -184,7 +184,7 @@ export const StatTile = ({
 export const Select = ({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) => (
   <select
     className={cn(
-      "w-full rounded-xl border border-black/10 bg-surface-strong px-3 py-2 text-sm text-foreground shadow-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-[var(--ring)]",
+      "w-full rounded-lg border border-line bg-surface-strong px-3 py-2 text-sm text-foreground shadow-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-[var(--ring)]",
       className
     )}
     {...props}
@@ -221,7 +221,7 @@ export const Checkbox = ({
   <input
     type="checkbox"
     className={cn(
-      "h-4 w-4 rounded border border-black/10 bg-surface-strong accent-accent focus:outline-none focus:ring-2 focus:ring-[var(--ring)] focus:ring-offset-1",
+      "h-4 w-4 rounded border border-line bg-surface-strong accent-accent focus:outline-none focus:ring-2 focus:ring-[var(--ring)] focus:ring-offset-1",
       className
     )}
     {...props}
@@ -234,7 +234,7 @@ export const Checkbox = ({
 export const Panel = ({ className, ...props }: HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "rounded-2xl border border-black/10 bg-surface-strong p-4",
+      "rounded-xl border border-line bg-surface-strong p-4",
       className
     )}
     {...props}
@@ -402,14 +402,14 @@ export const ConditionPicker = ({
               onClick={() => toggle(cond)}
               aria-pressed={isOn}
               className={cn(
-                "rounded-full px-2.5 py-0.5 text-xs font-semibold transition focus:outline-none focus:ring-2 focus:ring-[var(--ring)]",
+                "min-h-8 rounded-lg px-2.5 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-[var(--ring)]",
                 isOn
                   ? ""
-                  : "border border-black/10 bg-surface text-muted hover:border-accent/40 hover:text-foreground"
+                  : "border border-line bg-surface text-muted hover:border-accent/40 hover:text-foreground"
               )}
               style={
                 isOn
-                  ? { backgroundColor: "var(--condition-bg)", color: "var(--condition-fg)" }
+                  ? { backgroundColor: "var(--accent)", color: "var(--on-accent)" }
                   : undefined
               }
             >
@@ -427,13 +427,13 @@ export const ConditionPicker = ({
             if (e.key === "Enter") { e.preventDefault(); addCustom(); }
           }}
           placeholder="Custom condition…"
-          className="min-w-0 flex-1 rounded-xl border border-black/10 bg-surface-strong px-3 py-1.5 text-xs placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+          className="min-w-0 flex-1 rounded-xl border border-line bg-surface-strong px-3 py-1.5 text-xs placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
         />
         <button
           type="button"
           onClick={addCustom}
           disabled={!draft.trim()}
-          className="rounded-xl border border-black/10 px-3 py-1.5 text-xs font-medium text-muted hover:text-foreground disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+          className="rounded-xl border border-line px-3 py-1.5 text-xs font-medium text-muted hover:text-foreground disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
         >
           Add
         </button>
@@ -501,9 +501,9 @@ export const DialogContent = ({
 }) => {
   const contentCls =
     variant === "sheet"
-      ? "fixed bottom-0 left-0 right-0 z-50 rounded-t-2xl border border-black/10 bg-surface p-5 text-foreground shadow-[var(--shadow-dialog)] outline-none max-h-[85vh] overflow-y-auto"
+      ? "fixed bottom-0 left-0 right-0 z-50 rounded-t-2xl border border-line bg-surface p-5 text-foreground shadow-[var(--shadow-dialog)] outline-none max-h-[85vh] overflow-y-auto"
       : cn(
-          "fixed left-1/2 top-8 z-50 w-[calc(100%-2rem)] -translate-x-1/2 rounded-2xl border border-black/10 bg-surface p-5 text-foreground shadow-[var(--shadow-dialog)] outline-none",
+          "fixed left-1/2 top-8 z-50 w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-line bg-surface p-5 text-foreground shadow-[var(--shadow-dialog)] outline-none",
           fullHeight
             ? "bottom-8 flex flex-col overflow-hidden"
             : "max-h-[calc(100vh-4rem)] overflow-y-auto",
@@ -535,7 +535,7 @@ export const TooltipContent = ({
     <RadixTooltip.Content
       sideOffset={sideOffset}
       className={cn(
-        "z-50 max-w-xs rounded-lg border border-black/10 bg-surface px-2.5 py-1.5 text-xs text-foreground shadow-md",
+        "z-50 max-w-xs rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-foreground shadow-md",
         className
       )}
       {...props}
@@ -559,7 +559,7 @@ export const PopoverContent = ({
       sideOffset={sideOffset}
       align={align}
       className={cn(
-        "z-50 w-64 rounded-2xl border border-black/10 bg-surface p-4 text-foreground shadow-[var(--shadow-popover)]",
+        "z-50 w-64 rounded-xl border border-line bg-surface p-4 text-foreground shadow-[var(--shadow-popover)]",
         className
       )}
       {...props}
@@ -590,7 +590,7 @@ export const TabsList = ({
 }: ComponentPropsWithoutRef<typeof RadixTabs.List>) => (
   <RadixTabs.List
     className={cn(
-      "flex items-center gap-1 border-b border-black/10",
+      "flex items-center gap-1 border-b border-line",
       className
     )}
     {...props}

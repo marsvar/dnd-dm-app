@@ -56,7 +56,7 @@ export function CampaignSwitcher({
           aria-label={
             current ? `${current.name}, ${roleLabel}. Change campaign` : "Choose campaign"
           }
-          className="flex min-w-0 max-w-full items-center gap-2 rounded-full border border-black/10 py-1 pl-3 pr-2 text-sm font-medium text-foreground transition-colors hover:border-accent"
+          className="flex min-w-0 max-w-full items-center gap-2 rounded-lg border border-line py-1.5 pl-3 pr-2 text-sm font-medium text-foreground transition-colors hover:border-accent"
         >
           <span className="min-w-0 truncate sm:max-w-[12rem]">{current?.name ?? "Choose campaign"}</span>
           {current && roleLabel && (

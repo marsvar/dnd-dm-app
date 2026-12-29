@@ -1,48 +1,54 @@
 @import "tailwindcss";
 
 :root {
-  --background: #F5EFE6;
-  --foreground: #1f1b16;
-  --surface: #FBF5EA;
-  --surface-strong: #EDE0CB;
-  --surface-raised: #E8D8BE;
-  --accent: #8B5220;
-  --accent-strong: #513010;
-  --muted: #6B5C4D;
-  --ring: rgba(139, 82, 32, 0.35);
+  /* App frame: the bar on top and the menu on the left */
+  --bar-height: 3.25rem;
+  --rail-width: 5.5rem;
+
+  --background: #e8ebef;
+  --foreground: #161a20;
+  --surface: #ffffff;
+  --surface-strong: #f0f2f5;
+  --surface-raised: #e1e5ea;
+  --accent: #2c4a8c;
+  --accent-strong: #1f3768;
+  --accent-soft: #e1e8f7;
+  --line: #d3d9e0;
+  --muted: #525d6b;
+  --ring: rgba(44, 74, 140, 0.45);
 
   /* HP state colors */
   --hp-full: #2d7a3a;
   --hp-full-bg: #d4f0da;
   --hp-mid: #8a6200;
   --hp-mid-bg: #fdecc8;
-  --hp-low: #b83030;
+  --hp-low: #b02a2a;
   --hp-low-bg: #fcd8d8;
-  --hp-zero: #5a4f45;
-  --hp-zero-bg: #e8e0d8;
+  --hp-zero: #525d6b;
+  --hp-zero-bg: #dce1e7;
   --hp-temp: #2a6e9c;
   --hp-temp-bg: #d0e8f5;
 
   /* Condition chip */
-  --condition-bg: #ede0cf;
-  --condition-fg: #5a3a1a;
+  --condition-bg: #e1e8f7;
+  --condition-fg: #2c4a8c;
 
-  /* Active row (Grimoire) */
-  --active-row-bg: rgba(139, 82, 32, 0.06);
-  --active-row-border: rgba(139, 82, 32, 0.3);
+  /* Active row */
+  --active-row-bg: var(--accent-soft);
+  --active-row-border: var(--accent);
 
   /* Combat phase — built on the theme tokens above, so it follows light, dark and
      any later change of theme without values of its own. */
   --combat-bg: var(--background);
   --combat-surface: var(--surface);
   --combat-surface-raised: var(--surface-strong);
-  --combat-border: color-mix(in srgb, var(--foreground) 14%, transparent);
+  --combat-border: var(--line);
   --combat-border-raised: color-mix(in srgb, var(--foreground) 28%, transparent);
   --combat-fg: var(--foreground);
   --combat-fg-muted: var(--muted);
-  --combat-active-row-bg: color-mix(in srgb, var(--accent) 14%, transparent);
+  --combat-active-row-bg: var(--accent-soft);
   --combat-active-border: var(--accent);
-  --combat-active-name: var(--accent);
+  --combat-active-name: var(--foreground);
   --combat-active-avatar-ring: var(--accent);
   --combat-active-bg: var(--accent);
   --combat-active-fg: var(--on-accent);
@@ -84,6 +90,8 @@
   --color-surface-strong: var(--surface-strong);
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-line: var(--line);
   --color-muted: var(--muted);
   --color-ring: var(--ring);
   --font-body: var(--font-body);
@@ -137,39 +145,41 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0D0A07;
-    --foreground: #F0E5D0;
-    --surface: #171109;
-    --surface-strong: #201810;
-    --surface-raised: #2a2018;
-    --accent: #E8B060;
-    --accent-strong: #F5CC88;
-    --muted: #A89070;
-    --ring: rgba(232, 176, 96, 0.3);
+    --background: #0e1216;
+    --foreground: #e9edf2;
+    --surface: #171c22;
+    --surface-strong: #20272f;
+    --surface-raised: #2a323c;
+    --accent: #a3bbf4;
+    --accent-strong: #c3d3fa;
+    --accent-soft: #24304d;
+    --line: #313a45;
+    --muted: #a0acb9;
+    --ring: rgba(163, 187, 244, 0.5);
 
     /* HP state colors (dark) */
     --hp-full: #6fcf8a;
     --hp-full-bg: #1a3d23;
     --hp-mid: #e8b84d;
     --hp-mid-bg: #3a2e0a;
-    --hp-low: #e87070;
+    --hp-low: #f08080;
     --hp-low-bg: #3a1515;
-    --hp-zero: #b5a495;
-    --hp-zero-bg: #241c16;
+    --hp-zero: #a0acb9;
+    --hp-zero-bg: #313a45;
     --hp-temp: #7ab8d4;
     --hp-temp-bg: #152535;
 
     /* Condition chip (dark) */
-    --condition-bg: #2e2218;
-    --condition-fg: #e3b36f;
+    --condition-bg: #24304d;
+    --condition-fg: #a3bbf4;
 
-    --active-row-bg: rgba(232, 176, 96, 0.08);
-    --active-row-border: rgba(232, 176, 96, 0.3);
+    --active-row-bg: var(--accent-soft);
+    --active-row-border: var(--accent);
 
-    --on-accent: #1f1509;
+    --on-accent: #0e1730;
 
-    --btn-damage-bg: #7f2626;
-    --btn-damage-fg: #ffe3de;
+    --btn-damage-bg: #8c2b2b;
+    --btn-damage-fg: #ffe9e6;
     --btn-heal-bg: #1f5a2c;
     --btn-heal-fg: #e0f5e4;
 
@@ -186,60 +196,29 @@
 }
 
 body {
-  background: radial-gradient(ellipse at 30% 0%, rgba(139, 82, 32, 0.16), transparent 60%),
-    radial-gradient(ellipse at 80% 5%, rgba(180, 120, 50, 0.07), transparent 45%),
-    linear-gradient(165deg, rgba(139, 82, 32, 0.06), transparent 55%),
-    var(--background);
+  background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-body), serif;
+  font-family: var(--font-body), sans-serif;
+  font-variant-numeric: lining-nums;
   min-height: 100vh;
 }
 
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  background: radial-gradient(circle at 20% 20%, rgba(0, 0, 0, 0.04), transparent 55%),
-    radial-gradient(circle at 80% 15%, rgba(0, 0, 0, 0.05), transparent 50%),
-    radial-gradient(circle at 50% 85%, rgba(0, 0, 0, 0.06), transparent 55%);
-  pointer-events: none;
-  mix-blend-mode: multiply;
-  opacity: 0.6;
-  z-index: -1;
-}
-
-/* Parchment grain overlay — sits above all content but never blocks interactions */
-body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-repeat: repeat;
-  background-size: 300px 300px;
-  opacity: 0.038;
-  mix-blend-mode: multiply;
-  pointer-events: none;
-  z-index: 9999;
-}
-
-@media (prefers-color-scheme: dark) {
-  body::before {
-    mix-blend-mode: screen;
-    opacity: 0.35;
-  }
-
-  body::after {
-    opacity: 0.10;
-    mix-blend-mode: screen;
+/* In a layer, so a component with a focus style of its own can replace it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
 }
 
-h1,
-h2,
-h3,
-h4 {
-  font-family: var(--font-display), serif;
-  letter-spacing: 0.02em;
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display), serif;
+    letter-spacing: 0.02em;
+  }
 }
 
 a {
@@ -311,9 +290,9 @@ select option {
 
 /* ── Shared shadow tokens ──────────────────────────────────────────────── */
 :root {
-  --shadow-card:    0 2px 8px rgba(0,0,0,0.05), 0 12px 30px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.08);
+  --shadow-card:    0 1px 2px rgba(0,0,0,0.05);
   --shadow-dialog:  0 8px 40px rgba(0,0,0,0.15), 0 2px 8px rgba(0,0,0,0.08), inset 0 1px 0 rgba(255,255,255,0.08);
-  --shadow-button:  0 1px 3px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.12);
+  --shadow-button:  none;
   --shadow-popover: 0 8px 40px rgba(0,0,0,0.15), 0 2px 8px rgba(0,0,0,0.08);
   --shadow-sm:      0 2px 8px rgba(0,0,0,0.15);
 }

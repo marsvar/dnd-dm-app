@@ -2,11 +2,12 @@
 
 /**
  * Pick an attack, then let the app roll it or enter what your own dice show.
- * On the DM's combat screen the result is judged against the target's AC and the damage
- * can be applied. Players choose a target too, but never see its AC or hit points.
+ * The result always shows in the same place under the attacks, so nothing jumps.
+ * On the DM's combat screen it is judged against the target's AC and the damage can be
+ * applied. Players choose a target too, but never see its AC or hit points.
  */
 
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Dices, X } from "lucide-react";
 import {
   attackFormula, attackOutcome, damageDiceFor, damageTotal, diceRange, formatDamage, formatDice,
@@ -48,7 +49,12 @@ interface Props {
   onAttack: (result: AttackResult) => void;
   /** Saves an attack without applying it. Players send it to the DM. */
   saveLabel?: string;
+  /** Lets the reader choose a target from a menu. Leave out when `target` is given. */
   targets?: AttackTarget[];
+  /** The target chosen elsewhere: on the DM's screen, the one selected in the list. */
+  target?: AttackTarget | null;
+  /** For the DM's screen: keeps room for the result before the first roll, and packs tighter on a phone. */
+  isSteady?: boolean;
   /** Only the DM applies damage. Returns the id of the damage event. */
   onDamage?: OnDamage;
   /** False once the damage event is undone, so the damage can be applied again. */
@@ -63,7 +69,8 @@ export function useDiceMode() {
 }
 
 export function AttackRoller({
-  attacks, onAttack, saveLabel = "Save roll", targets, onDamage, isApplied, onRemove, removableIds = [],
+  attacks, onAttack, saveLabel = "Save roll", targets, target: givenTarget, isSteady = false,
+  onDamage, isApplied, onRemove, removableIds = [],
 }: Props) {
   const [mode, setMode] = useDiceMode();
   const [style, setStyle] = useState<RollStyle>("normal");
@@ -72,7 +79,8 @@ export function AttackRoller({
   const [ownId, setOwnId] = useState<string | null>(null);
   const targetFieldId = useId();
 
-  const target = targets?.find((t) => t.id === targetId) ?? null;
+  const target = givenTarget ?? targets?.find((t) => t.id === targetId) ?? null;
+  const ownAttack = attacks.find((a) => a.id === ownId) ?? null;
   const resultBase = (attack: Attack) => ({
     name: attack.name, targetId: target?.id ?? null, targetName: target?.name ?? null,
   });
@@ -101,15 +109,17 @@ export function AttackRoller({
     });
   };
 
-  return (
-    <div className="space-y-3">
-      <Choice
-        label="Who rolls the dice"
-        value={mode}
-        onChange={setMode}
-        options={[["app", "App rolls"], ["own", "I roll my own dice"]]}
-      />
+  // With many attacks the result can sit below the edge, most of all on a phone.
+  const resultRef = useRef<HTMLElement>(null);
+  const resultKey = mode === "app" ? roll?.key : ownAttack?.id;
+  useEffect(() => {
+    if (resultKey !== undefined) resultRef.current?.scrollIntoView({ block: "nearest" });
+  }, [resultKey]);
 
+  const hasResult = mode === "app" ? roll !== null : ownAttack !== null;
+
+  return (
+    <div className="space-y-2">
       {targets && (
         <div>
           <FieldLabel htmlFor={targetFieldId} className="mb-1 normal-case tracking-normal">Target</FieldLabel>
@@ -124,78 +134,98 @@ export function AttackRoller({
         </div>
       )}
 
-      <Choice
-        label="Advantage"
-        value={style}
-        onChange={setStyle}
-        options={[["normal", "Normal"], ["advantage", "Advantage"], ["disadvantage", "Disadvantage"]]}
-      />
+      <div className="flex flex-wrap gap-2">
+        <Choice
+          label="Who rolls the dice"
+          value={mode}
+          onChange={setMode}
+          options={[["app", "App rolls"], ["own", "Own dice"]]}
+          className="flex-[1_1_8.5rem]"
+        />
+        <Choice
+          label="Advantage"
+          value={style}
+          onChange={setStyle}
+          options={[["normal", "Normal"], ["advantage", "Adv.", "Advantage"], ["disadvantage", "Disadv.", "Disadvantage"]]}
+          className="flex-[1_1_11.5rem]"
+        />
+      </div>
 
-      <ul className="space-y-2">
+      <ul className={cn("grid gap-1.5", isSteady && "max-md:grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))]")}>
         {attacks.map((attack) => {
           const isOpen = mode === "own" && ownId === attack.id;
+          const verb = mode === "app" ? "Roll" : isOpen ? "Close" : "Use";
           return (
-            <li key={attack.id} className="rounded-xl border border-black/10 bg-surface-strong p-2.5">
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-base font-bold text-foreground">{attack.name}</p>
-                  <p className="text-sm leading-snug text-muted">{attack.summary}</p>
-                </div>
-                {onRemove && removableIds.includes(attack.id) && (
-                  <Button
-                    variant="ghost"
-                    className="min-h-11 shrink-0 px-2"
-                    aria-label={`Remove ${attack.name}`}
-                    onClick={() => onRemove(attack.id)}
-                  >
-                    <X size={14} aria-hidden /> Remove
-                  </Button>
+            <li key={attack.id} className="flex min-w-0 items-stretch gap-1">
+              <button
+                type="button"
+                aria-label={`${verb} ${attack.name}, ${attack.summary}`}
+                aria-expanded={mode === "own" ? isOpen : undefined}
+                onClick={() => (mode === "app" ? rollInApp(attack) : setOwnId(isOpen ? null : attack.id))}
+                className={cn(
+                  "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border bg-surface-strong px-2.5 py-1 text-left transition-colors hover:border-accent",
+                  isOpen ? "border-accent" : "border-line"
                 )}
-                {mode === "app" ? (
-                  <Button
-                    className="min-h-11 shrink-0 gap-1.5"
-                    aria-label={`Roll ${attack.name}`}
-                    onClick={() => rollInApp(attack)}
-                  >
-                    <Dices size={16} aria-hidden /> Roll
-                  </Button>
-                ) : (
-                  <Button
-                    variant={isOpen ? "outline" : "primary"}
-                    className="min-h-11 shrink-0"
-                    aria-expanded={isOpen}
-                    aria-label={isOpen ? `Close ${attack.name}` : `Use ${attack.name}`}
-                    onClick={() => setOwnId(isOpen ? null : attack.id)}
-                  >
-                    {isOpen ? "Close" : "Use"}
-                  </Button>
-                )}
-              </div>
-
-              {mode === "app" && roll?.attack.id === attack.id && (
-                <AppRollResult
-                  key={roll.key}
-                  roll={roll}
-                  target={target}
-                  onDamage={onDamage}
-                  isApplied={isApplied}
-                />
-              )}
-              {isOpen && (
-                <OwnDiceForm
-                  attack={attack}
-                  style={style}
-                  target={target}
-                  onDamage={onDamage}
-                  isApplied={isApplied}
-                  saveLabel={saveLabel}
-                  onAttack={(rolls) => onAttack({ ...resultBase(attack), mode: "manual", ...rolls })}
-                />
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-base font-bold leading-tight text-foreground">{attack.name}</span>
+                  <span className={cn("block text-sm leading-tight text-muted", isSteady && "max-md:truncate")}>
+                    {attack.summary}
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    "flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-sm font-bold text-[color:var(--on-accent)]",
+                    isSteady && "max-md:hidden"
+                  )}
+                >
+                  {mode === "app" && <Dices size={16} aria-hidden />} {verb}
+                </span>
+              </button>
+              {onRemove && removableIds.includes(attack.id) && (
+                <Button
+                  variant="ghost"
+                  className="shrink-0 px-1.5"
+                  aria-label={`Remove ${attack.name}`}
+                  title={`Remove ${attack.name}`}
+                  onClick={() => onRemove(attack.id)}
+                >
+                  <X size={16} aria-hidden />
+                </Button>
               )}
             </li>
           );
         })}
       </ul>
+
+      {(isSteady || hasResult) && (
+        <section
+          ref={resultRef}
+          aria-label="Result"
+          className={cn("flex flex-col justify-center rounded-lg bg-surface-strong p-2.5", isSteady && "min-h-[10.75rem]")}
+        >
+          {!hasResult && (
+            <p className="text-center text-sm text-muted">
+              {mode === "app" ? "The roll shows here." : "Pick an attack, then enter your dice here."}
+            </p>
+          )}
+          {mode === "app" && roll && (
+            <AppRollResult key={roll.key} roll={roll} target={target} onDamage={onDamage} isApplied={isApplied} />
+          )}
+          {mode === "own" && ownAttack && (
+            <OwnDiceForm
+              key={ownAttack.id}
+              attack={ownAttack}
+              style={style}
+              target={target}
+              onDamage={onDamage}
+              isApplied={isApplied}
+              saveLabel={saveLabel}
+              onAttack={(rolls) => onAttack({ ...resultBase(ownAttack), mode: "manual", ...rolls })}
+            />
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -241,14 +271,16 @@ function AppRollResult({
   const allDice = [...d20s.map((value) => ({ sides: 20, value })), ...damageDice];
 
   return (
-    <div className="mt-2 border-t border-black/10 pt-2">
+    <div>
+      <p className="mb-1 truncate text-sm font-bold text-foreground">{attack.name}</p>
       <DiceRoll
         dice={allDice}
+        size={44}
         droppedIndex={d20s.length === 2 ? 1 - d20s.indexOf(kept!) : undefined}
         onSettled={() => setIsSettled(true)}
       />
       {/* Space is kept while the dice roll, so nothing jumps when they land. */}
-      <div aria-live="polite" className={cn("mt-2 space-y-2", !isSettled && "invisible")}>
+      <div aria-live="polite" className={cn("mt-1.5 space-y-1.5", !isSettled && "invisible")}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {kept !== null && attack.toHit !== null && (
             <span className="text-sm text-muted">
@@ -304,7 +336,7 @@ function ApplyDamage({
     <div className="flex flex-wrap gap-2">
       <Button
         variant={isMiss ? "outline" : "primary"}
-        className="min-h-11 min-w-0 flex-1"
+        className="min-h-10 min-w-0 flex-1"
         onClick={() => deal(amount)}
       >
         <span className="truncate">
@@ -312,7 +344,7 @@ function ApplyDamage({
         </span>
       </Button>
       {half > 0 && (
-        <Button variant="outline" className="min-h-11 shrink-0" onClick={() => deal(half)}>
+        <Button variant="outline" className="min-h-10 shrink-0" onClick={() => deal(half)}>
           Half ({half})
         </Button>
       )}
@@ -423,18 +455,17 @@ function OwnDiceForm({
   };
 
   return (
-    <form onSubmit={submit} className="mt-2 space-y-3 border-t border-black/10 pt-2">
+    <form onSubmit={submit} className="space-y-2">
+      <div className={cn("grid items-end gap-3", toHit !== null && dice.length > 0 && "grid-cols-2")}>
       {toHit !== null && (
         <Step
           id={`${id}-d20`}
           tip={
             <>
               Roll <b>{style === "normal" ? "1d20" : "2d20"}</b>
-              {style !== "normal" && ` and use the ${style === "advantage" ? "higher" : "lower"} one`}
+              {style !== "normal" && `, use the ${style === "advantage" ? "higher" : "lower"}`}
               . The app adds {formatMod(toHit)}.
-              {target?.ac != null && (
-                <> You need <b>{neededToHit(toHit, target.ac)}</b> or more on the die to hit {target.name}.</>
-              )}
+              {target?.ac != null && <> Hits on <b>{neededToHit(toHit, target.ac)}</b> or more.</>}
             </>
           }
           label="d20 shows"
@@ -444,8 +475,7 @@ function OwnDiceForm({
           result={
             isD20Valid && (
               <>
-                <b className="font-mono text-xl text-foreground">{d20 + toHit}</b>{" "}
-                <Outcome outcome={outcome} ac={target?.ac ?? null} />
+                <b className="font-mono text-xl text-foreground">{d20 + toHit}</b> to hit
               </>
             )
           }
@@ -457,8 +487,8 @@ function OwnDiceForm({
           id={`${id}-damage`}
           tip={
             <>
-              {outcome === "critical" ? "Critical hit, so double the dice. " : toHit !== null ? "On a hit, " : ""}
-              {outcome === "critical" || toHit === null ? "Roll" : "roll"} <b>{formatDice(dice)}</b> and add the dice together.
+              {outcome === "critical" ? "Critical, double dice: roll" : toHit !== null ? "On a hit, roll" : "Roll"}{" "}
+              <b>{formatDice(dice)}</b>.
               {bonus !== 0 && ` The app adds ${formatMod(bonus)}.`}
             </>
           }
@@ -479,26 +509,28 @@ function OwnDiceForm({
       ) : (
         <p className="text-sm text-foreground">Damage is always <b>{damage}</b>, with no dice to roll.</p>
       )}
+      </div>
 
       {done ? (
         <p role="status" className="text-sm font-bold text-foreground">{done}</p>
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Outcome outcome={outcome} ac={target?.ac ?? null} />
           {canApply ? (
             <>
-              <Button type="submit" variant={isMiss ? "outline" : "primary"} className="min-h-11 min-w-0 flex-1">
+              <Button type="submit" variant={isMiss ? "outline" : "primary"} className="min-h-10 min-w-0 flex-1">
                 <span className="truncate">
                   {isMiss ? `Apply ${damage} anyway` : `Apply ${damage} to ${target!.name}`}
                 </span>
               </Button>
               {damage! > 1 && (
-                <Button variant="outline" type="button" className="min-h-11 shrink-0" onClick={() => finish(Math.floor(damage! / 2))}>
+                <Button variant="outline" type="button" className="min-h-10 shrink-0" onClick={() => finish(Math.floor(damage! / 2))}>
                   Half ({Math.floor(damage! / 2)})
                 </Button>
               )}
             </>
           ) : (
-            <Button type="submit" disabled={!hasEntry} className="min-h-11 flex-1 disabled:opacity-40">
+            <Button type="submit" disabled={!hasEntry} className="min-h-10 flex-1 disabled:opacity-40">
               {isMissOnly && onDamage ? "Save miss" : saveLabel}
             </Button>
           )}
@@ -521,9 +553,9 @@ function Step({
 }) {
   return (
     <div>
-      <p id={`${id}-tip`} className="mb-1.5 text-sm leading-snug text-foreground">{tip}</p>
+      <p id={`${id}-tip`} className="mb-1 text-sm leading-snug text-foreground">{tip}</p>
+      <label htmlFor={id} className="block text-sm text-muted">{label}</label>
       <div className="flex items-center gap-2 text-sm text-muted">
-        <label htmlFor={id} className="w-20 shrink-0">{label}</label>
         <Input
           id={id}
           type="number"
@@ -532,7 +564,7 @@ function Step({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           aria-describedby={`${id}-tip`}
-          className="h-11 w-20 shrink-0 bg-surface text-center font-mono text-base font-bold"
+          className="h-11 w-16 shrink-0 bg-surface px-1 text-center font-mono text-base font-bold"
         />
         <span aria-live="polite" className="min-w-0">{result}</span>
       </div>
@@ -542,23 +574,27 @@ function Step({
 }
 
 function Choice<T extends string>({
-  label, value, onChange, options,
+  label, value, onChange, options, className,
 }: {
   label: string;
   value: T;
   onChange: (value: T) => void;
-  options: [T, string][];
+  /** The value, what the button says, and the full word where that is shortened. */
+  options: [T, string, string?][];
+  className?: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex rounded-xl border border-black/10 bg-surface-strong p-0.5">
-      {options.map(([option, text]) => (
+    <div role="group" aria-label={label} className={cn("flex rounded-lg border border-line bg-surface-strong p-0.5", className)}>
+      {options.map(([option, text, full]) => (
         <button
           key={option}
           type="button"
+          aria-label={full}
+          title={full}
           aria-pressed={value === option}
           onClick={() => onChange(option)}
           className={cn(
-            "min-h-10 flex-1 rounded-[10px] px-2 text-sm font-semibold transition-colors",
+            "min-h-9 flex-1 whitespace-nowrap rounded-md px-1.5 text-sm font-semibold transition-colors",
             value === option ? "bg-accent text-[color:var(--on-accent)]" : "text-muted hover:text-foreground"
           )}
         >

@@ -13,7 +13,7 @@ This app is used by a DM in real-time during play. Every UI decision must priori
 - **Scan speed** — a DM must be able to read the state of an encounter in under 2 seconds.
 - **Low-click paths** — primary actions should require no more than one click.
 - **Predictability** — the same concept always looks the same page-to-page.
-- **Calm aesthetics** — warm parchment tones, restrained typography, no needless chrome.
+- **Calm aesthetics** — cool slate tones, restrained typography, no needless chrome.
 
 ---
 
@@ -21,20 +21,22 @@ This app is used by a DM in real-time during play. Every UI decision must priori
 
 All color, font, and effect values must reference CSS custom properties. Never hardcode hex or RGB values in component files.
 
-> **Also forbidden:** Tailwind utilities that reference absolute colors as surface backgrounds — `bg-black/5`, `bg-black/10`, `bg-white/60`, `bg-white/80`, etc. These do not adapt to dark mode. Always use `bg-surface`, `bg-surface-strong`, or the `--background` token for surfaces. `border-black/10` is the only permitted `black/*` value, and only for subtle border lines on `Card`-level elements.
+> **Also forbidden:** Tailwind utilities that reference absolute colors as surface backgrounds — `bg-black/5`, `bg-black/10`, `bg-white/60`, `bg-white/80`, etc. These do not adapt to dark mode. Always use `bg-surface`, `bg-surface-strong`, or the `--background` token for surfaces. Use `border-line` for borders. `border-black/10` remains in older pages, but is invisible in dark mode.
 
 ### Color tokens
 
 | Token | Light value | Dark value | Intended use |
 |---|---|---|---|
-| `--background` | `#f7f3ee` | `#0f0c09` | Page background |
-| `--foreground` | `#1f1b16` | `#f1e8dc` | Body text, high-contrast labels |
-| `--surface` | `#fffaf2` | `#1a1410` | Card and panel backgrounds |
-| `--surface-strong` | `#f1e8dc` | `#241c16` | Input fields, nested surfaces |
-| `--accent` | `#7a4b1e` | `#e3b36f` | Interactive elements, CTAs |
-| `--accent-strong` | `#513010` | `#f7d39b` | Hover/active accent states |
-| `--muted` | `#5a4f45` | `#b5a495` | Secondary text, placeholders, nav links |
-| `--ring` | `rgba(122,75,30,0.35)` | `rgba(227,179,111,0.3)` | Focus rings on inputs |
+| `--background` | `#e8ebef` | `#0e1216` | Page background |
+| `--foreground` | `#161a20` | `#e9edf2` | Body text, high-contrast labels |
+| `--surface` | `#ffffff` | `#171c22` | Card and panel backgrounds |
+| `--surface-strong` | `#f0f2f5` | `#20272f` | Input fields, nested surfaces |
+| `--line` | `#d3d9e0` | `#313a45` | Borders |
+| `--accent` | `#2c4a8c` | `#a3bbf4` | Interactive elements, CTAs |
+| `--accent-soft` | `#e1e8f7` | `#24304d` | Selected and active areas, tags |
+| `--accent-strong` | `#1f3768` | `#c3d3fa` | Hover/active accent states |
+| `--muted` | `#525d6b` | `#a0acb9` | Secondary text, placeholders, nav links |
+| `--ring` | `rgba(44,74,140,0.45)` | `rgba(163,187,244,0.5)` | Focus rings on inputs |
 
 ### HP state tokens
 
@@ -44,20 +46,20 @@ Used exclusively by the `HpBar` component. Do not reference in page files direct
 |---|---|---|---|
 | `--hp-full` / `--hp-full-bg` | current / max ≥ 75% | `#2d7a3a` / `#d4f0da` | `#6fcf8a` / `#1a3d23` |
 | `--hp-mid` / `--hp-mid-bg` | 26–74% | `#8a6200` / `#fdecc8` | `#e8b84d` / `#3a2e0a` |
-| `--hp-low` / `--hp-low-bg` | 1–25% | `#b83030` / `#fcd8d8` | `#e87070` / `#3a1515` |
-| `--hp-zero` / `--hp-zero-bg` | 0 or max = 0 | `#5a4f45` / `#e8e0d8` | `#b5a495` / `#241c16` |
+| `--hp-low` / `--hp-low-bg` | 1–25% | `#b02a2a` / `#fcd8d8` | `#f08080` / `#3a1515` |
+| `--hp-zero` / `--hp-zero-bg` | 0 or max = 0 | `#525d6b` / `#dce1e7` | `#a0acb9` / `#313a45` |
 
 ### Condition chip tokens
 
 | Token | Light | Dark |
 |---|---|---|
-| `--condition-bg` | `#ede0cf` | `#2e2218` |
-| `--condition-fg` | `#5a3a1a` | `#e3b36f` |
+| `--condition-bg` | `#e1e8f7` | `#24304d` |
+| `--condition-fg` | `#2c4a8c` | `#a3bbf4` |
 
 Dark mode is handled automatically via `prefers-color-scheme: dark`. Do not use Tailwind's `dark:` variants — use CSS token references only.
 
 ### Background treatment
-The `body` applies a layered radial-gradient warmth effect plus a fixed `::before` texture overlay. These are intentional and must not be removed or overridden at the page level.
+A flat `--background`. No gradients or textures.
 
 ### Typography tokens
 
@@ -75,30 +77,28 @@ Headings (`h1`–`h4`) automatically use `--font-display` via a global CSS rule 
 
 ### Outer chrome
 ```
-<Nav />                                      ← sticky top bar, z-10
-<main max-w-6xl px-6 sm:px-8 pt-10 pb-16>   ← single centred column
-  {children}                                 ← each page wraps in PageShell
+<Nav />                                 ← menu on the left (--rail-width) on DM pages, and the top bar (--bar-height)
+<main max-w-[100rem] px-4 sm:px-6>      ← uses the full width
+  {children}                            ← each page wraps in PageShell
 </main>
 ```
 
-### Nav bar
-- `sticky top-0 z-10`, `bg-surface/80 backdrop-blur`, `border-b border-black/5`
-- Max width matches `<main>` (`max-w-6xl`)
-- Left: wordmark (`DM Toolkit` + `Vault of Encounters`). Right: navigation links.
-- Mobile: links are hidden; a plain `Menu` label placeholder occupies the right slot.
-- **Do not add icons, avatars, or extra controls to the Nav** — it must remain ambient chrome.
+### Nav
+- From 1024px the DM's menu stands on the left, with an icon and a label for each page. Below that it is a dropdown.
+- The top bar is one line: campaign, the page's own controls, save status.
+- A page puts its own controls there with `TopBarControls` from `Nav.tsx`. Do not add a second header below it.
 
 ---
 
 ## 4. Page-level structure
 
 ### `PageShell` (required for every page)
-Defined in `app/components/ui.tsx`. Wraps all page content with `space-y-10` vertical rhythm.
+Defined in `app/components/ui.tsx`. Wraps all page content with `space-y-6` vertical rhythm.
 
 ```tsx
 // app/components/ui.tsx
 export const PageShell = ({ className, ...props }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cx("space-y-10", className)} {...props} />
+  <div className={cn("space-y-6", className)} {...props} />
 );
 ```
 
@@ -126,9 +126,9 @@ PageShell
 <SectionTitle title="Encounter Builder" subtitle="Optional descriptive line." />
 ```
 
-- `title`: `text-2xl sm:text-3xl font-semibold`, display font, `text-foreground`
+- `title`: `text-2xl font-semibold`, display font, `text-foreground`
 - `subtitle`: `text-sm text-muted`, body font
-- Bottom margin is owned by the component (`mb-6`). Do not add external top margin.
+- Bottom margin is owned by the component (`mb-4`). Do not add external top margin.
 
 ---
 
@@ -137,16 +137,16 @@ PageShell
 All interactive and surface elements must use these primitives unless a documented exception exists. Never create one-off `border/radius/shadow/padding` combinations in page files.
 
 ### `Card`
-- `rounded-2xl border border-black/10 bg-surface p-5 shadow-[0_12px_30px_rgba(0,0,0,0.08)]`
-- Default padding is `p-5`. Override with className only for data-dense contexts.
+- `rounded-lg border border-line bg-surface p-4 shadow-[var(--shadow-card)]`
+- Default padding is `p-4`. Override with className only for data-dense contexts.
 
 ### `Button`
 Three variants — always specify explicitly:
 
 | Variant | Appearance | Use for |
 |---|---|---|
-| `primary` (default) | `bg-accent text-white rounded-full` | Main CTA per section |
-| `outline` | `border border-black/10`, hover accent | Secondary / destructive-adjacent |
+| `primary` (default) | `bg-accent rounded-lg`, text in `--on-accent` | Main CTA per section |
+| `outline` | `border border-line`, hover accent | Secondary / destructive-adjacent |
 | `ghost` | Transparent, `text-muted` | Tertiary, icon-adjacent actions |
 
 ### `Input`

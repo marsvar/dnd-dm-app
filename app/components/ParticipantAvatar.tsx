@@ -11,9 +11,9 @@ type ParticipantAvatarProps = {
 };
 
 const sizeClasses = {
-  sm: "h-7 w-7 rounded-full text-[10px] flex items-center justify-center overflow-hidden shrink-0 bg-surface-strong font-semibold text-muted",
-  md: "h-9 w-9 rounded-full text-xs flex items-center justify-center overflow-hidden shrink-0 bg-surface-strong font-semibold text-muted",
-  lg: "h-12 w-12 rounded-full text-sm flex items-center justify-center overflow-hidden shrink-0 bg-surface-strong font-semibold text-muted",
+  sm: "h-7 w-7 rounded-full text-[10px] flex items-center justify-center overflow-hidden shrink-0 bg-accent-soft font-semibold text-accent",
+  md: "h-9 w-9 rounded-full text-xs flex items-center justify-center overflow-hidden shrink-0 bg-accent-soft font-semibold text-accent",
+  lg: "h-12 w-12 rounded-full text-sm flex items-center justify-center overflow-hidden shrink-0 bg-accent-soft font-semibold text-accent",
 };
 
 const getInitials = (name: string) =>
