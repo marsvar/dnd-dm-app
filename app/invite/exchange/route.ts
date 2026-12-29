@@ -69,6 +69,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: result.error, code: result.code }, { status });
   }
 
+  // Invited players need no admin: a valid link approves their account.
+  const { data: accountStatus, error: accountError } = await admin.rpc("approve_invited_user", {
+    p_context_id: result.context.id,
+    p_user_id: user.id,
+  });
+  if (accountError) {
+    return NextResponse.json({ error: "Could not open the invite. Try again." }, { status: 500 });
+  }
+  if (accountStatus !== "approved") {
+    const error =
+      accountStatus === "blocked"
+        ? "This account is blocked. Contact an admin."
+        : "This invite link can't be used for a new account. Ask your DM for a new one.";
+    return NextResponse.json({ error, code: "not_approved" }, { status: 403 });
+  }
+
   const { data: campaign } = await admin
     .from("campaigns")
     .select("id, name, description")

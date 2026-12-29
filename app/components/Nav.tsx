@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Menu, X, LogOut, Eye, Cloud, CloudOff } from "lucide-react";
+import { Menu, X, LogOut, Eye, Cloud, CloudOff, UserCog } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { CampaignSwitcher } from "./CampaignSwitcher";
 import { cn } from "./ui";
@@ -11,6 +11,8 @@ import type { CloudStatus } from "../lib/store/cloudSync";
 import { usePlayerSession } from "../lib/store/usePlayerSession";
 import { getOpenLedCampaign, isLedCampaign } from "../lib/engine/campaignSelectors";
 import { getRouteMode } from "../lib/auth/routeMode";
+import { activeAdminRole } from "../lib/auth/access";
+import { useAccess } from "../lib/auth/AccessProvider";
 import { createSupabaseClient } from "../lib/supabase/client";
 
 const primaryLinks = [
@@ -69,11 +71,19 @@ const plainButtonClass =
 const menuItemClass =
   "flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition-colors hover:bg-surface-strong hover:text-foreground";
 
+const WaitingCount = ({ count }: { count: number }) => (
+  <span className="rounded-full bg-accent px-1.5 font-mono text-xs font-semibold text-[var(--on-accent)]">
+    {count}
+    <span className="sr-only"> waiting</span>
+  </span>
+);
+
 export const Nav = () => {
   const [open, setOpen] = useState(false);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const { state, cloudStatus, retryCloudSync } = useAppStore();
   const { campaignId: playerCampaignId, openPlayerCampaign, clearSession } = usePlayerSession();
+  const { access, waiting } = useAccess();
   const router = useRouter();
   const pathname = usePathname();
   const mode = getRouteMode(pathname);
@@ -94,7 +104,9 @@ export const Nav = () => {
   }, []);
 
   const signedIn = displayName !== null;
-  const isDm = signedIn && mode === "dm";
+  const isClosed = access !== null && access.status !== "approved";
+  const isAdmin = activeAdminRole(access) !== null;
+  const isDm = signedIn && !isClosed && mode === "dm";
   const current =
     mode === "dm"
       ? getOpenLedCampaign(state)
@@ -132,11 +144,11 @@ export const Nav = () => {
             >
               Vault of Encounters
             </Link>
-            {(cloudStatus.kind !== "needs-campaign" || isDm) && (
+            {!isClosed && (cloudStatus.kind !== "needs-campaign" || isDm) && (
               <CloudStatusBadge status={cloudStatus} onRetry={retryCloudSync} />
             )}
           </div>
-          {signedIn && mode !== "public" && (
+          {signedIn && !isClosed && mode !== "public" && (
             <div className="flex min-w-0">
               <CampaignSwitcher current={current} roleLabel={roleLabel} />
             </div>
@@ -188,6 +200,17 @@ export const Nav = () => {
             {isPreview && (
               <Link href="/" className={plainButtonClass}>
                 Back to DM pages
+              </Link>
+            )}
+            {isAdmin && (
+              <Link
+                href="/admin/users"
+                aria-current={isActivePath("/admin/users") ? "page" : undefined}
+                className={cn(plainButtonClass, isActivePath("/admin/users") && "border-accent text-accent")}
+              >
+                <UserCog size={13} aria-hidden />
+                Users
+                {waiting > 0 && <WaitingCount count={waiting} />}
               </Link>
             )}
             <button
@@ -252,6 +275,20 @@ export const Nav = () => {
               <li>
                 <Link href="/" onClick={() => setOpen(false)} className={cn(menuItemClass, "text-foreground")}>
                   Back to DM pages
+                </Link>
+              </li>
+            )}
+            {isAdmin && (
+              <li>
+                <Link
+                  href="/admin/users"
+                  onClick={() => setOpen(false)}
+                  aria-current={isActivePath("/admin/users") ? "page" : undefined}
+                  className={cn(menuItemClass, isActivePath("/admin/users") ? "bg-surface-strong text-accent" : "text-muted")}
+                >
+                  <UserCog size={15} aria-hidden />
+                  Users
+                  {waiting > 0 && <WaitingCount count={waiting} />}
                 </Link>
               </li>
             )}

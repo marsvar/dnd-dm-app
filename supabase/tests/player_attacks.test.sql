@@ -27,6 +27,7 @@ insert into auth.users (id, email) values
   ('d0000000-0000-4000-8000-0000000000d2', 'd2@example.test'),
   ('a0000000-0000-4000-8000-0000000000a1', 'a1@example.test'),
   ('a0000000-0000-4000-8000-0000000000a2', 'a2@example.test');
+update public.user_access set status = 'approved' where user_id in (select id from auth.users where email like '%@example.test');
 insert into public.campaigns (id, dm_user_id, name) values
   ('c0000000-0000-4000-8000-0000000000c1', 'd0000000-0000-4000-8000-0000000000d1', 'One'),
   ('c0000000-0000-4000-8000-0000000000c2', 'd0000000-0000-4000-8000-0000000000d2', 'Two');
