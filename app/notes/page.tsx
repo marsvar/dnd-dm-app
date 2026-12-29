@@ -1,15 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, Input, PageShell, Pill, SectionTitle, Textarea } from "../components/ui";
-import { useAppStore } from "../lib/store/appStore";
+import { Plus } from "lucide-react";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ExportMenu } from "../components/ExportMenu";
-import { notesToMarkdown, notesToJSON, slugify } from "../lib/export/formatters";
+import { DETAILS_CLASS, SelectableRow, useRevealDetails } from "../components/ListWithDetails";
+import { Button, Card, Input, PageShell, Textarea } from "../components/ui";
 import { downloadFile } from "../lib/export/download";
+import { notesToJSON, notesToMarkdown, slugify } from "../lib/export/formatters";
+import type { Note } from "../lib/models/types";
+import { useAppStore } from "../lib/store/appStore";
+
+type Draft = Pick<Note, "title" | "body" | "tags">;
 
 export default function NotesPage() {
-  const { state, addNote, removeNote } = useAppStore();
-  const [form, setForm] = useState({ title: "", body: "", tags: "" });
+  const { state, addNote, updateNote, removeNote } = useAppStore();
+  const [query, setQuery] = useState("");
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [newCount, setNewCount] = useState(0);
+  const [isRemoveOpen, setIsRemoveOpen] = useState(false);
+  const { detailsRef, reveal } = useRevealDetails();
 
   const activeCampaignId = state.activeCampaignId;
   const campaignName =
@@ -18,29 +28,21 @@ export default function NotesPage() {
     ? state.notes.filter((n) => n.campaignId === activeCampaignId)
     : state.notes;
 
-  const handleAdd = () => {
-    if (!form.title.trim()) {
-      return;
-    }
-    addNote({
-      title: form.title.trim(),
-      body: form.body.trim(),
-      tags: form.tags
-        .split(",")
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-      ...(activeCampaignId ? { campaignId: activeCampaignId } : {}),
-    });
-    setForm({ title: "", body: "", tags: "" });
+  const wanted = query.trim().toLowerCase();
+  const found = visibleNotes
+    .filter((n) => !wanted || [n.title, n.body, ...n.tags].some((t) => t.toLowerCase().includes(wanted)))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const selected = visibleNotes.find((n) => n.id === pickedId) ?? null;
+
+  const open = (id: string | null) => {
+    setPickedId(id);
+    reveal();
   };
 
   return (
-    <PageShell>
-      <div className="flex items-start justify-between gap-4">
-        <SectionTitle
-          title="Campaign Notes"
-          subtitle="Track scenes, NPCs, and discoveries."
-        />
+    <PageShell className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-auto text-2xl font-semibold">Notes</h1>
         <ExportMenu
           disabled={!activeCampaignId}
           onMarkdown={() => {
@@ -60,70 +62,161 @@ export default function NotesPage() {
             );
           }}
         />
+        <Button onClick={() => open(null)}>
+          <Plus size={14} aria-hidden />
+          <span className="ml-1.5">New note</span>
+        </Button>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {visibleNotes.map((note) => (
-          <Card key={note.id} className="space-y-3">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h3 className="text-base font-semibold">{note.title}</h3>
-                <p className="text-xs text-muted">
-                  {new Date(note.createdAt).toLocaleDateString()}
-                </p>
-              </div>
-              <Button variant="ghost" onClick={() => removeNote(note.id)}>
-                Remove
-              </Button>
-            </div>
-            <p className="text-sm text-muted whitespace-pre-line">{note.body}</p>
-            {note.tags.length ? (
-              <div className="flex flex-wrap gap-2">
-                {note.tags.map((tag) => (
-                  <Pill key={tag} label={tag} />
-                ))}
-              </div>
-            ) : null}
-          </Card>
-        ))}
-        {!visibleNotes.length ? (
-          <div className="rounded-xl border border-black/10 bg-surface-strong px-5 py-8 text-center">
-            <p className="text-sm font-medium text-foreground">
-              {activeCampaignId ? "No notes for this campaign yet." : "No notes yet."}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[20rem_minmax(0,1fr)] xl:grid-cols-[26rem_minmax(0,1fr)]">
+        <Card>
+          <Input
+            aria-label="Search notes"
+            placeholder="Search notes and tags"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="mb-3"
+          />
+          {found.length === 0 ? (
+            <p className="py-2 text-sm text-muted">
+              {wanted ? "No notes match your search." : "No notes yet."}
             </p>
-            <p className="mt-1 text-sm text-muted">Capture a moment, ruling, or plot thread below.</p>
-          </div>
-        ) : null}
+          ) : (
+            <ul className="-mx-2 -mb-1 space-y-0.5">
+              {found.map((n) => (
+                <li key={n.id}>
+                  <SelectableRow isSelected={n.id === selected?.id} onSelect={() => open(n.id)}>
+                    <span className="block px-2 py-2">
+                      <span className="flex items-baseline gap-2">
+                        <span className="min-w-0 flex-1 truncate text-base font-bold leading-tight">{n.title}</span>
+                        <span className="shrink-0 text-sm text-muted">
+                          {new Date(n.createdAt).toLocaleDateString()}
+                        </span>
+                      </span>
+                      <span className="line-clamp-2 text-sm text-muted">{n.body}</span>
+                      {n.tags.length > 0 && (
+                        <span className="mt-1 block truncate text-sm text-accent">
+                          {n.tags.map((t) => `#${t}`).join(" ")}
+                        </span>
+                      )}
+                    </span>
+                  </SelectableRow>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <div ref={detailsRef} className={DETAILS_CLASS}>
+          <Card>
+            {selected ? (
+              <NoteForm
+                key={selected.id}
+                note={selected}
+                onChange={(changes) => updateNote(selected.id, changes)}
+                onDelete={() => setIsRemoveOpen(true)}
+              />
+            ) : (
+              <NoteForm
+                key={`new-${newCount}`}
+                onSave={(draft) => {
+                  addNote({ ...draft, ...(activeCampaignId ? { campaignId: activeCampaignId } : {}) });
+                  setNewCount((n) => n + 1);
+                }}
+              />
+            )}
+          </Card>
+        </div>
       </div>
 
-      <Card className="space-y-4">
-        <h3 className="text-base font-semibold">Add a note</h3>
-        <div className="space-y-1">
-          <p className="text-xs uppercase tracking-[0.25em] text-muted">Title</p>
-          <Input
-            value={form.title}
-            onChange={(event) => setForm({ ...form, title: event.target.value })}
-          />
-        </div>
-        <div className="space-y-1">
-          <p className="text-xs uppercase tracking-[0.25em] text-muted">Body</p>
-          <Textarea
-            rows={5}
-            value={form.body}
-            onChange={(event) => setForm({ ...form, body: event.target.value })}
-          />
-        </div>
-        <div className="space-y-1">
-          <p className="text-xs uppercase tracking-[0.25em] text-muted">Tags</p>
-          <Input
-            value={form.tags}
-            onChange={(event) => setForm({ ...form, tags: event.target.value })}
-          />
-        </div>
-        <div className="flex justify-end">
-          <Button onClick={handleAdd}>Add note</Button>
-        </div>
-      </Card>
+      {selected && (
+        <ConfirmDialog
+          open={isRemoveOpen}
+          onOpenChange={setIsRemoveOpen}
+          title={`Delete ${selected.title}?`}
+          text="The note is deleted. There is no undo."
+          action="Delete note"
+          onConfirm={() => removeNote(selected.id)}
+        />
+      )}
     </PageShell>
+  );
+}
+
+const toTags = (text: string) => text.split(",").map((t) => t.trim()).filter(Boolean);
+
+/** A saved note is changed as you type. A new one is saved with the button. */
+function NoteForm({
+  note, onChange, onDelete, onSave,
+}: {
+  note?: Note;
+  onChange?: (changes: Partial<Draft>) => void;
+  onDelete?: () => void;
+  onSave?: (draft: Draft) => void;
+}) {
+  const [title, setTitle] = useState(note?.title ?? "");
+  const [body, setBody] = useState(note?.body ?? "");
+  const [tags, setTags] = useState(note?.tags.join(", ") ?? "");
+  const save = () => {
+    if (title.trim()) onSave?.({ title: title.trim(), body: body.trim(), tags: toTags(tags) });
+  };
+
+  return (
+    <form
+      aria-label={note ? "Edit note" : "New note"}
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <label className="block">
+        <span className="text-xs text-muted">Title</span>
+        <Input
+          value={title}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            if (e.target.value.trim()) onChange?.({ title: e.target.value.trim() });
+          }}
+          onBlur={() => note && !title.trim() && setTitle(note.title)}
+          className="text-base font-bold"
+        />
+      </label>
+      <label className="block">
+        <span className="text-xs text-muted">Text</span>
+        <Textarea
+          rows={14}
+          value={body}
+          onChange={(e) => {
+            setBody(e.target.value);
+            onChange?.({ body: e.target.value });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save();
+          }}
+          className="text-base leading-relaxed"
+        />
+      </label>
+      <label className="block">
+        <span className="text-xs text-muted">Tags, with commas between</span>
+        <Input
+          value={tags}
+          onChange={(e) => {
+            setTags(e.target.value);
+            onChange?.({ tags: toTags(e.target.value) });
+          }}
+        />
+      </label>
+      <div className="flex items-center justify-end gap-3">
+        {note ? (
+          <>
+            <span className="mr-auto text-sm text-muted">Changes are saved as you type.</span>
+            <Button type="button" variant="outline" onClick={onDelete}>Delete</Button>
+          </>
+        ) : (
+          <Button type="submit" disabled={!title.trim()}>Save note</Button>
+        )}
+      </div>
+    </form>
   );
 }

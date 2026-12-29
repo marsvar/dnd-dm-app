@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, Input, PageShell, SectionTitle } from "../components/ui";
+import { Button, Card, Input, PageShell } from "../components/ui";
 import { useAppStore } from "../lib/store/appStore";
 import { ExportMenu } from "../components/ExportMenu";
 import { logToMarkdown, logToJSON, slugify } from "../lib/export/formatters";
@@ -30,12 +30,9 @@ export default function LogPage() {
   };
 
   return (
-    <PageShell>
-      <div className="flex items-start justify-between gap-4">
-        <SectionTitle
-          title="Combat Log"
-          subtitle="Capture quick events and memorable rolls."
-        />
+    <PageShell className="space-y-4">
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold">Combat log</h1>
         <ExportMenu
           disabled={!activeCampaignId}
           onMarkdown={() => {
@@ -57,45 +54,40 @@ export default function LogPage() {
         />
       </div>
 
-      <Card className="space-y-3">
-        <h3 className="text-lg font-semibold">Add a log entry</h3>
-        <div className="space-y-1">
-          <p className="text-xs uppercase tracking-[0.25em] text-muted">Entry</p>
+      <Card>
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleAdd();
+          }}
+        >
           <Input
+            aria-label="Log entry"
+            placeholder="What happened?"
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
-        </div>
-        <div className="flex justify-end">
-          <Button onClick={handleAdd}>Add entry</Button>
-        </div>
-      </Card>
-
-      <div className="space-y-3">
-        {visibleLog.map((entry) => (
-          <Card key={entry.id} className={entry.source === "auto" ? "bg-surface/60" : "bg-surface"}>
-            <div className="flex items-center gap-2">
-              <p className="text-xs text-muted">
-                {new Date(entry.timestamp).toLocaleString()}
-              </p>
-              {entry.source === "auto" && (
-                <span className="rounded-full border border-black/10 px-2 py-0.5 text-[0.6rem] uppercase tracking-[0.2em] text-muted">
-                  auto
+          <Button type="submit" className="shrink-0" disabled={!text.trim()}>Add entry</Button>
+        </form>
+        {visibleLog.length ? (
+          <ul className="mt-3 divide-y divide-line border-t border-line">
+            {visibleLog.map((entry) => (
+              <li key={entry.id} className="flex gap-x-4 py-2 max-sm:flex-col sm:items-baseline">
+                <time dateTime={entry.timestamp} className="w-40 shrink-0 text-sm text-muted">
+                  {new Date(entry.timestamp).toLocaleString()}
+                </time>
+                <span className={entry.source === "auto" ? "text-muted" : undefined}>
+                  {entry.text}
+                  {entry.source === "auto" && <span className="text-sm"> (automatic)</span>}
                 </span>
-              )}
-            </div>
-            <p className={`text-sm ${entry.source === "auto" ? "text-muted" : "text-foreground"}`}>{entry.text}</p>
-          </Card>
-        ))}
-        {!visibleLog.length ? (
-          <div className="rounded-xl border border-black/10 bg-surface-strong px-5 py-8 text-center">
-            <p className="text-sm font-medium text-foreground">
-              {activeCampaignId ? "No log entries for this campaign yet." : "No log entries yet."}
-            </p>
-            <p className="mt-1 text-sm text-muted">Events and manual entries will appear here during play.</p>
-          </div>
-        ) : null}
-      </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-sm text-muted">Nothing yet. Combat and your own entries show up here.</p>
+        )}
+      </Card>
     </PageShell>
   );
 }

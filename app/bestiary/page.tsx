@@ -1,9 +1,12 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { ChevronDown, Upload, X } from "lucide-react";
+import { Plus, Upload, X } from "lucide-react";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { DETAILS_CLASS, SelectableRow, useRevealDetails } from "../components/ListWithDetails";
+import { MonsterDetails } from "../components/MonsterDetails";
 import { ParticipantAvatar } from "../components/ParticipantAvatar";
-import { Button, Card, FieldLabel, Input, PageShell, Pill, SectionTitle, Select } from "../components/ui";
+import { Button, Card, cn, Dialog, DialogClose, DialogContent, DialogTitle, FieldLabel, Input, PageShell, Pill, Select } from "../components/ui";
 import { useAppStore } from "../lib/store/appStore";
 import { parseChallenge } from "../lib/engine/selectors";
 import type { Monster } from "../lib/models/types";
@@ -44,7 +47,7 @@ function MonsterImageEditor({
           <img
             src={currentUrl}
             alt={monster.name}
-            className="h-16 w-16 rounded-xl border border-black/10 object-cover shrink-0"
+            className="h-16 w-16 rounded-xl border border-line object-cover shrink-0"
           />
           <div className="flex flex-col gap-2">
             <button
@@ -70,7 +73,7 @@ function MonsterImageEditor({
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          className="mt-1.5 flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-black/15 bg-surface p-4 text-center transition hover:border-accent/50 hover:bg-surface-strong"
+          className="mt-1.5 flex w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-line bg-surface p-4 text-center transition hover:border-accent/50 hover:bg-surface-strong"
         >
           <Upload className="h-4 w-4 text-muted" />
           <span className="text-xs text-muted">Upload image</span>
@@ -129,6 +132,9 @@ export default function BestiaryPage() {
   );
   const [form, setForm] = useState(EMPTY_FORM);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isRemoveOpen, setIsRemoveOpen] = useState(false);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const { detailsRef, reveal } = useRevealDetails();
 
   const monsters = useMemo(() => {
     const lowered = query.trim().toLowerCase();
@@ -159,44 +165,107 @@ export default function BestiaryPage() {
       visual: { fallback: "initials" },
     });
     setForm(EMPTY_FORM);
+    setIsAddOpen(false);
   };
 
+  // A monster that is gone or filtered out falls back to the first in the list.
+  const selected = monsters.find((m) => m.id === pickedId) ?? monsters[0] ?? null;
+
   return (
-    <PageShell>
-      {/* Header row: title + add toggle */}
-      <div className="flex items-center justify-between">
-        <SectionTitle
-          title="Bestiary"
-          subtitle="SRD creatures plus any custom monsters you add."
-        />
-        <button
-          onClick={() => setIsAddOpen((v) => !v)}
-          className="flex items-center gap-1.5 rounded-full border border-black/10 bg-surface px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.1em] text-muted transition-colors hover:border-accent hover:text-accent"
-        >
-          <span>{isAddOpen ? "Close" : "+ Add Monster"}</span>
-          <ChevronDown
-            size={12}
-            style={{
-              display: "inline-block",
-              transition: "transform 0.22s cubic-bezier(0.4,0,0.2,1)",
-              transform: isAddOpen ? "rotate(180deg)" : "rotate(0deg)",
-            }}
-          />
-        </button>
+    <PageShell className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-auto text-2xl font-semibold">Bestiary</h1>
+        <Button onClick={() => setIsAddOpen(true)}>
+          <Plus size={14} aria-hidden />
+          <span className="ml-1.5">Add monster</span>
+        </Button>
       </div>
 
-      {/* Collapsible add form */}
-      <div
-        style={{
-          overflow: "hidden",
-          maxHeight: isAddOpen ? "24rem" : "0",
-          opacity: isAddOpen ? 1 : 0,
-          transition: "max-height 0.25s cubic-bezier(0.4,0,0.2,1), opacity 0.2s ease",
-        }}
-      >
-        <div className="rounded-2xl border border-black/10 bg-surface p-5 space-y-4">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <Card>
+          <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-[1fr_7rem_10rem]">
+            <Input
+              aria-label="Search monsters"
+              placeholder="Search monsters"
+              className="max-sm:col-span-2"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <Select aria-label="Challenge" value={crFilter} onChange={(e) => setCrFilter(e.target.value)}>
+              <option value="all">All CR</option>
+              {crOptions.map((cr) => <option key={cr} value={cr}>CR {cr}</option>)}
+            </Select>
+            <Select aria-label="Type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+              <option value="all">All types</option>
+              {typeOptions.map((t) => <option key={t} value={t}>{t}</option>)}
+            </Select>
+          </div>
+          {monsters.length === 0 ? (
+            <p className="py-3 text-sm text-muted">No monsters match your search.</p>
+          ) : (
+            <ul className="-mx-2 space-y-0.5 max-xl:max-h-[45dvh] max-xl:overflow-y-auto">
+              {monsters.map((m) => (
+                <li key={m.id}>
+                  <SelectableRow
+                    isSelected={m.id === selected?.id}
+                    onSelect={() => {
+                      setPickedId(m.id);
+                      reveal();
+                    }}
+                  >
+                    <span className="flex min-h-12 items-center gap-3 px-2 py-1">
+                      <ParticipantAvatar name={m.name} visual={m.visual} size="sm" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-base font-bold leading-tight">{m.name}</span>
+                        <span className="block truncate text-sm text-muted">
+                          {m.size} {m.type}{m.source === "Custom" && ", your own"}
+                        </span>
+                      </span>
+                      <Stat label="CR" value={m.challenge} />
+                      <Stat label="AC" value={m.ac} />
+                      <Stat label="HP" value={m.hp} />
+                    </span>
+                  </SelectableRow>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        {selected && (
+          <div
+            ref={detailsRef}
+            className={cn(
+              DETAILS_CLASS,
+              "xl:sticky xl:top-[calc(var(--bar-height)+1.25rem)] xl:max-h-[calc(100dvh-var(--bar-height)-2.5rem)] xl:overflow-y-auto"
+            )}
+          >
+            <Card className="space-y-4">
+              <MonsterDetails monster={selected}>
+                {selected.source === "Custom" ? (
+                  <Button variant="outline" onClick={() => setIsRemoveOpen(true)}>Delete</Button>
+                ) : (
+                  <Pill label="SRD" />
+                )}
+              </MonsterDetails>
+              {selected.source === "Custom" && (
+                <MonsterImageEditor
+                  key={selected.id}
+                  monster={selected}
+                  onUpdate={(updates) => updateMonster(selected.id, updates)}
+                />
+              )}
+            </Card>
+          </div>
+        )}
+      </div>
+
+      <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Add monster</DialogTitle>
+          <div className="mt-3 space-y-4">
           <div>
-            <p className="text-[0.6rem] uppercase tracking-[0.2em] text-muted mb-2">Identity</p>
+            <p className="mb-1 text-sm font-bold">Identity</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {(
                 [
@@ -218,7 +287,7 @@ export default function BestiaryPage() {
             </div>
           </div>
           <div>
-            <p className="text-[0.6rem] uppercase tracking-[0.2em] text-muted mb-2">Stats</p>
+            <p className="mb-1 text-sm font-bold">Stats</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {(
                 [
@@ -240,116 +309,31 @@ export default function BestiaryPage() {
               ))}
             </div>
           </div>
-          <Button onClick={handleAdd} disabled={!form.name.trim()}>Add monster</Button>
-        </div>
-      </div>
+            <div className="flex justify-end gap-2">
+              <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
+              <Button onClick={handleAdd} disabled={!form.name.trim()}>Add monster</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      {/* Search / filter */}
-      <Card className="space-y-3">
-        <div className="flex flex-wrap gap-2 items-end">
-          <label className="flex flex-col gap-1">
-            <span className="text-xs uppercase tracking-[0.25em] text-muted">Search</span>
-            <Input
-              className="w-44"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs uppercase tracking-[0.25em] text-muted">CR</span>
-            <Select
-              className="w-28"
-              value={crFilter}
-              onChange={(e) => setCrFilter(e.target.value)}
-            >
-              <option value="all">All CR</option>
-              {crOptions.map((cr) => (
-                <option key={cr} value={cr}>CR {cr}</option>
-              ))}
-            </Select>
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs uppercase tracking-[0.25em] text-muted">Type</span>
-            <Select
-              className="w-36"
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-            >
-              <option value="all">All Types</option>
-              {typeOptions.map((t) => (
-                <option key={t} value={t}>{t}</option>
-              ))}
-            </Select>
-          </label>
-        </div>
-      </Card>
-
-      {monsters.length === 0 && (
-        <p className="text-sm text-muted">
-          No monsters match your search.
-        </p>
+      {selected && (
+        <ConfirmDialog
+          open={isRemoveOpen}
+          onOpenChange={setIsRemoveOpen}
+          title={`Delete ${selected.name}?`}
+          text="The monster is removed from the bestiary. Encounters that already use it keep its hit points and armor class."
+          action="Delete monster"
+          onConfirm={() => removeMonster(selected.id)}
+        />
       )}
-
-      <div className="grid gap-4 md:grid-cols-2">
-        {monsters.map((monster) => (
-          <Card key={monster.id} className="space-y-3">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <ParticipantAvatar name={monster.name} visual={monster.visual} size="md" />
-                <div>
-                  <h4 className="text-base font-semibold">{monster.name}</h4>
-                  <p className="text-xs uppercase tracking-[0.3em] text-muted">
-                    {monster.size} {monster.type} · {monster.alignment}
-                  </p>
-                </div>
-              </div>
-              {monster.source === "Custom" ? (
-                <div className="flex items-center gap-2 shrink-0">
-                  <Pill label="Custom" tone="accent" />
-                  <Button variant="outline" onClick={() => removeMonster(monster.id)}>
-                    Remove
-                  </Button>
-                </div>
-              ) : (
-                <Pill label="SRD" tone="neutral" className="shrink-0" />
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Pill tone="stat" label={`AC ${monster.ac}`} />
-              <Pill tone="stat" label={`HP ${monster.hp}`} />
-              <Pill tone="stat" label={`CR ${monster.challenge}`} />
-              <Pill tone="stat" label={`Speed ${monster.speed}`} />
-            </div>
-            {monster.traits?.length ? (
-              <div className="space-y-1">
-                <p className="text-xs uppercase tracking-[0.2em] text-muted">Traits</p>
-                <ul className="space-y-0.5 text-sm text-muted">
-                  {monster.traits.map((trait, i) => (
-                    <li key={i}>{trait}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {monster.actions?.length ? (
-              <div className="space-y-1">
-                <p className="text-xs uppercase tracking-[0.2em] text-muted">Actions</p>
-                <ul className="space-y-0.5 text-sm text-muted">
-                  {monster.actions.map((action, i) => (
-                    <li key={i}>{action}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {monster.source === "Custom" && (
-              <MonsterImageEditor
-                monster={monster}
-                onUpdate={(updates) => updateMonster(monster.id, updates)}
-              />
-            )}
-          </Card>
-        ))}
-      </div>
-
     </PageShell>
   );
 }
+
+const Stat = ({ label, value }: { label: string; value: string | number }) => (
+  <span className="w-9 shrink-0 text-center leading-tight">
+    <span className="block text-xs text-muted">{label}</span>
+    <span className="block font-mono text-base font-bold">{value}</span>
+  </span>
+);

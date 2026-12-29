@@ -185,7 +185,7 @@ function EncounterRunner() {
                   <p className="mt-1 text-sm text-muted">
                     Build an encounter first, then come back here to run it.
                   </p>
-                  <LinkButton href="/encounters/builder" variant="outline" className="mt-4">
+                  <LinkButton href="/encounters" variant="outline" className="mt-4">
                     Build an encounter
                   </LinkButton>
                 </div>

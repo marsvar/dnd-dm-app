@@ -202,11 +202,7 @@ export const getTotalChallenge = (challenges: string[]) =>
 	challenges.reduce((sum, challenge) => sum + parseChallenge(challenge), 0);
 
 export const formatTotalChallenge = (value: number) => {
-	if (value === 0) {
-		return "0";
-	}
-	const rounded = value >= 10 ? value.toFixed(1) : value.toFixed(2);
-	return rounded.replace(/\.0$/, "").replace(/(\.\d*[1-9])0+$/, "$1");
+	return String(Number(value.toFixed(value >= 10 ? 1 : 2)));
 };
 
 export const evaluateEncounterDifficulty = (
