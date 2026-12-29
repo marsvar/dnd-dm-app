@@ -70,7 +70,7 @@ export async function fetchCloudState(
     fetchAll(supabase, "pcs", "id, campaign_id, name, data, created_by, created_at", ["created_at", "id"]),
     fetchAll(supabase, "pc_assignments", "pc_id, campaign_id, user_id, assigned_at", ["pc_id"]),
     fetchAll(supabase, "encounters", "id, campaign_id, name, location, status, baseline, created_at", ["created_at", "id"]),
-    fetchAll(supabase, "encounter_events", "id, encounter_id, event, seq, created_at", ["encounter_id", "seq", "id"]),
+    fetchAll(supabase, "encounter_events", "id, encounter_id, event, seq, created_at", ["encounter_id", "seq", "created_at", "id"]),
     fetchAll(supabase, "notes", "id, campaign_id, title, body, tags, created_at", ["created_at", "id"]),
     fetchAll(supabase, "log_entries", "id, campaign_id, encounter_id, text, timestamp, created_at, source", ["timestamp", "id"]),
     fetchAll(supabase, "user_monsters", "id, data", ["created_at", "id"]),

@@ -47,6 +47,7 @@ class FakeDb {
     const key = table === "pc_assignments" ? "pc_id" : "id";
     const filters: Array<(row: DbRow) => boolean> = [];
     let run: () => { data?: DbRow[]; error: { message: string; code?: string } | null; count?: number };
+    const order: string[] = [];
     let range: [number, number] = [0, Infinity];
     const matching = () => this.rows(table).filter((r) => filters.every((f) => f(r)));
 
@@ -54,13 +55,16 @@ class FakeDb {
       select: () => {
         run ??= () => {
           if (this.failReads) return { error: { message: "offline" } };
-          const all = matching();
+          const all = matching().sort((a, b) => {
+            const column = order.find((c) => a[c] !== b[c]);
+            return column ? ((a[column] as string) < (b[column] as string) ? -1 : 1) : 0;
+          });
           const end = Math.min(range[1] + 1, range[0] + this.maxRows);
           return { data: structuredClone(all.slice(range[0], end)), error: null, count: all.length };
         };
         return builder;
       },
-      order: () => builder,
+      order: (column: string) => (order.push(column), builder),
       range: (a: number, b: number) => ((range = [a, b]), builder),
       eq: (column: string, value: unknown) => (filters.push((r) => r[column] === value), builder),
       in: (column: string, values: unknown[]) => (
@@ -324,6 +328,26 @@ describe("cloud sync", () => {
 
     await a.edit({ encounters: [encounter(uid(20), { eventLog: eventLog.slice(0, 2) })] });
     assert.deepEqual(db.rows("encounter_events").map((r) => r.seq), [0, 1]);
+  });
+
+  it("orders events saved before seq existed by time, before later events", async () => {
+    const eventLog: Encounter["eventLog"] = [
+      { id: uid(42), at: "2026-01-01T00:00:01.000Z", t: "ROUND_SET", value: 4 },
+      { id: uid(41), at: "2026-01-01T00:00:02.000Z", t: "ROUND_SET", value: 5 },
+    ];
+    const a = browser(1, { ...party, encounters: [encounter(uid(20), { eventLog })] });
+    await a.open();
+    for (const row of db.rows("encounter_events")) row.seq = 0;
+
+    const b = browser(2);
+    await b.open();
+    assert.deepEqual(b.state.encounters[0].eventLog, eventLog);
+
+    const longer = [...eventLog, { id: uid(40), at: AT, t: "ROUND_SET" as const, value: 6 }];
+    await b.edit({ encounters: [{ ...b.state.encounters[0], eventLog: longer }] });
+    const c = browser(3);
+    await c.open();
+    assert.deepEqual(c.state.encounters[0].eventLog, longer);
   });
 
   it("keeps characters when their campaign is deleted", async () => {
