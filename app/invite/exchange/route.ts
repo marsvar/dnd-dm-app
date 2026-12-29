@@ -1,18 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createSupabaseServerClient } from "../../lib/supabase/server";
 import { createSupabaseAdminClient } from "../../lib/supabase/admin";
 import { exchangeToken, INVITE_TTL_MINUTES } from "../../lib/invites/contextService";
 
-const CSRF_COOKIE = "invite_csrf";
 const INVITE_CONTEXT_COOKIE = "invite_context";
 const NONCE_SECRET =
   process.env.INVITE_NONCE_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 
 type ExchangeBody = {
   token?: string;
-  csrf?: string;
   nonce?: string;
   nonceSig?: string;
 };
@@ -23,8 +20,10 @@ function signNonce(nonce: string): string {
 
 function verifyNonce(nonce?: string, nonceSig?: string): boolean {
   if (!nonce || !nonceSig || !NONCE_SECRET) return false;
-  const expected = signNonce(nonce);
-  return timingSafeEqual(Buffer.from(expected), Buffer.from(nonceSig));
+  const expected = Buffer.from(signNonce(nonce));
+  const received = Buffer.from(nonceSig);
+  // timingSafeEqual throws when the lengths differ.
+  return expected.length === received.length && timingSafeEqual(expected, received);
 }
 
 function validateOrigin(req: NextRequest): boolean {
@@ -49,13 +48,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Missing token" }, { status: 400 });
   }
 
-  const cookieStore = await cookies();
-  const csrfCookie = cookieStore.get(CSRF_COOKIE)?.value ?? null;
-  const hasCsrf = csrfCookie && body.csrf && csrfCookie === body.csrf;
-  const hasNonce = verifyNonce(body.nonce, body.nonceSig);
-
-  if (!hasCsrf && !hasNonce) {
-    return NextResponse.json({ error: "Invalid CSRF" }, { status: 403 });
+  if (!verifyNonce(body.nonce, body.nonceSig)) {
+    return NextResponse.json({ error: "Invalid request. Reload the invite link." }, { status: 403 });
   }
 
   const supabase = await createSupabaseServerClient();

@@ -1,3 +1,5 @@
+import { safeNextPath } from "../auth/nextPath.ts";
+
 export type InviteRole = "dm" | "player";
 
 export type InviteConflictAction = "insert" | "noop" | "conflict";
@@ -48,7 +50,10 @@ export function validateRedirectTarget(
   if (!redirect) return { ok: true, redirectTo: DEFAULT_REDIRECT };
 
   if (redirect.startsWith("/")) {
-    return { ok: true, redirectTo: redirect };
+    const path = safeNextPath(redirect);
+    return path
+      ? { ok: true, redirectTo: path }
+      : { ok: false, error: "Redirect URL not allowed" };
   }
 
   let parsed: URL;

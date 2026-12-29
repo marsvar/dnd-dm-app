@@ -126,6 +126,8 @@ security definer
 set search_path = public
 set row_security = off
 as $$
+-- The output columns pc_id, status and invite_id share names with table columns.
+#variable_conflict use_column
 declare
   v_now timestamptz := now();
   v_context invite_contexts%rowtype;

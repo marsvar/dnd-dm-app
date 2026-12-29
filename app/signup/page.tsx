@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Shield } from "lucide-react";
+import { safeNextPath, withNext } from "../lib/auth/nextPath";
 import { createSupabaseClient } from "../lib/supabase/client";
 import { Button, Input } from "../components/ui";
 
 export default function SignupPage() {
   const router = useRouter();
+  const next = safeNextPath(useSearchParams().get("next"));
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,7 +44,7 @@ export default function SignupPage() {
         setNeedsConfirmation(true);
         return;
       }
-      router.push("/select-role");
+      router.push(next ?? "/select-role");
       router.refresh();
     } finally {
       setLoading(false);
@@ -76,7 +78,7 @@ export default function SignupPage() {
             <p className="text-xs text-muted">
               We sent a confirmation link to <span className="font-medium text-foreground">{email}</span>.
               Click it to activate your account, then{" "}
-              <Link href="/login" className="font-semibold text-accent hover:underline">sign in</Link>.
+              <Link href={withNext("/login", next)} className="font-semibold text-accent hover:underline">sign in</Link>.
             </p>
           </div>
         )}
@@ -125,7 +127,7 @@ export default function SignupPage() {
         <p className="text-center text-sm text-muted">
           Already have an account?{" "}
           <Link
-            href="/login"
+            href={withNext("/login", next)}
             className="font-semibold text-accent hover:underline"
           >
             Sign in

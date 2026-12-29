@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import WizardLayout from "../welcome/WizardLayout";
+import { clearActionId, getActionId } from "../welcome/actionId";
 import { Button, Card, Checkbox, FieldLabel, Input, Select } from "../../components/ui";
 import { useAppStore } from "../../lib/store/appStore";
 import type { Pc } from "../../lib/models/types";
 
 type ImportResponse = { pc: Omit<Pc, "id"> };
 
-const ACTION_KEY = "invite-action";
+// A full page load, so the store fetches the campaign the player just joined.
+const openMyPcs = () => window.location.assign("/player");
+
 const SRD_CLASSES = [
   "Barbarian",
   "Bard",
@@ -53,14 +56,6 @@ export default function PlayerImportPage() {
     }
   }, [campaigns, campaignId]);
 
-  const actionId = useMemo(() => {
-    const existing = sessionStorage.getItem(ACTION_KEY);
-    if (existing) return existing;
-    const next = crypto.randomUUID();
-    sessionStorage.setItem(ACTION_KEY, next);
-    return next;
-  }, []);
-
   const canImport = characterId.trim().length > 0 && (!inviteMode ? Boolean(campaignId) : true);
 
   const fetchPreview = async () => {
@@ -92,7 +87,7 @@ export default function PlayerImportPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: inviteMode ? "invite" : "normal",
-          actionId,
+          actionId: getActionId(),
           payload: preview,
           campaignId: inviteMode ? undefined : campaignId,
         }),
@@ -108,7 +103,7 @@ export default function PlayerImportPage() {
       }
 
       setSuccess(true);
-      sessionStorage.removeItem(ACTION_KEY);
+      clearActionId();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Create failed");
     } finally {
@@ -131,7 +126,7 @@ export default function PlayerImportPage() {
           <Card className="text-sm text-muted">
             You can return to My PCs or import another character later.
           </Card>
-          <Button type="button" onClick={() => router.push("/player")}>Go to My PCs</Button>
+          <Button type="button" onClick={openMyPcs}>Go to My PCs</Button>
         </div>
       </WizardLayout>
     );

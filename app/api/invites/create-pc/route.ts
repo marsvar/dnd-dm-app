@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "../../../lib/supabase/server";
 import { createSupabaseAdminClient } from "../../../lib/supabase/admin";
+import { buildInvitePc } from "../../../lib/invites/invitePc";
 import { isConflictStatus } from "../../../lib/invites/inviteRpc";
 
 const INVITE_CONTEXT_COOKIE = "invite_context";
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
   const { data, error } = await admin.rpc("create_invite_pc", {
     p_mode: mode,
     p_action_id: actionId,
-    p_payload: body.payload ?? {},
+    p_payload: buildInvitePc(body.payload ?? {}),
     p_user_id: user.id,
     p_context_id: mode === "invite" ? contextId : null,
     p_campaign_id: mode === "normal" ? body.campaignId : null,

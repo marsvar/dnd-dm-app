@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Shield } from "lucide-react";
+import { safeNextPath, withNext } from "../lib/auth/nextPath";
 import { createSupabaseClient } from "../lib/supabase/client";
 import { Button, Input } from "../components/ui";
 
 export default function LoginPage() {
   const router = useRouter();
+  const next = safeNextPath(useSearchParams().get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +37,7 @@ export default function LoginPage() {
         }
         return;
       }
-      router.push("/select-role");
+      router.push(next ?? "/select-role");
       router.refresh();
     } finally {
       setLoading(false);
@@ -99,7 +101,7 @@ export default function LoginPage() {
         <p className="text-center text-sm text-muted">
           Don&apos;t have an account?{" "}
           <Link
-            href="/signup"
+            href={withNext("/signup", next)}
             className="font-semibold text-accent hover:underline"
           >
             Create one

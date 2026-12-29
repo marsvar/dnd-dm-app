@@ -6,10 +6,10 @@ import Link from "next/link";
 import InviteChangedBanner from "./InviteChangedBanner";
 import WizardLayout from "./WizardLayout";
 import { normalizeWizardStep, shouldAllowChoose } from "./wizardState";
+import { withNext } from "../../lib/auth/nextPath";
 import { Button, Card, cn } from "../../components/ui";
 
 type WelcomeClientProps = {
-  csrf: string;
   nonce: string;
   nonceSig: string;
 };
@@ -28,7 +28,7 @@ type ExchangeResponse = {
 
 const STORAGE_PREFIX = "invite-choice";
 
-export default function WelcomeClient({ csrf, nonce, nonceSig }: WelcomeClientProps) {
+export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const step = normalizeWizardStep(searchParams.get("step"));
@@ -40,6 +40,7 @@ export default function WelcomeClient({ csrf, nonce, nonceSig }: WelcomeClientPr
   const [contextId, setContextId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [inviteChanged, setInviteChanged] = useState(false);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [loading, setLoading] = useState(false);
   const [choice, setChoice] = useState<string | null>(choiceParam);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
@@ -68,8 +69,13 @@ export default function WelcomeClient({ csrf, nonce, nonceSig }: WelcomeClientPr
         const res = await fetch("/invite/exchange", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token, csrf, nonce, nonceSig }),
+          body: JSON.stringify({ token, nonce, nonceSig }),
         });
+
+        if (res.status === 401) {
+          if (!ignore) setNeedsSignIn(true);
+          return;
+        }
 
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
@@ -108,7 +114,7 @@ export default function WelcomeClient({ csrf, nonce, nonceSig }: WelcomeClientPr
     return () => {
       ignore = true;
     };
-  }, [token, csrf, nonce, nonceSig, contextFallback]);
+  }, [token, nonce, nonceSig, contextFallback]);
 
   useEffect(() => {
     if (!contextFallback && !contextId) return;
@@ -132,10 +138,8 @@ export default function WelcomeClient({ csrf, nonce, nonceSig }: WelcomeClientPr
   };
 
   const handleContinue = () => {
-    if (!choice) return;
     const next = new URL(window.location.href);
     next.searchParams.set("step", "choose");
-    next.searchParams.set("choice", choice);
     router.replace(next.pathname + next.search);
   };
 
@@ -150,6 +154,8 @@ export default function WelcomeClient({ csrf, nonce, nonceSig }: WelcomeClientPr
     router.replace("/player/welcome");
   };
 
+  // Sign-in must return here with the token, or the invite is lost.
+  const invitePath = token ? `/player/welcome?token=${encodeURIComponent(token)}` : "/player/welcome";
   const showChoose = shouldAllowChoose(step, Boolean(summary));
   const showWelcome = !showChoose;
   const canChoose = Boolean(summary) && !loading && !error;
@@ -176,17 +182,12 @@ export default function WelcomeClient({ csrf, nonce, nonceSig }: WelcomeClientPr
               <p>{error}</p>
               <div className="flex flex-wrap gap-3">
                 <Link
-                  href="/login"
+                  href={withNext("/login", invitePath)}
                   className="text-sm font-semibold text-accent underline decoration-dashed underline-offset-4"
                 >
-                  Sign in
+                  Sign in with another account
                 </Link>
-                <Link
-                  href="/player/welcome"
-                  className="text-sm font-semibold text-accent underline decoration-dashed underline-offset-4"
-                >
-                  Request new invite
-                </Link>
+                <p>Ask your DM for a new invite link if this keeps happening.</p>
               </div>
             </div>
           </Card>
@@ -212,16 +213,24 @@ export default function WelcomeClient({ csrf, nonce, nonceSig }: WelcomeClientPr
                   <p className="text-sm text-muted">Your DM hasn’t added a description yet.</p>
                 )}
               </div>
-            ) : (
-              <div className="space-y-2 text-sm text-muted">
-                <p>We’ll load the campaign details once you sign in.</p>
-                <Link
-                  href="/login"
-                  className="text-sm font-semibold text-accent underline decoration-dashed underline-offset-4"
-                >
-                  Sign in to continue
-                </Link>
+            ) : needsSignIn ? (
+              <div className="space-y-3 text-sm text-muted">
+                <p>Sign in or create an account to see the campaign and join.</p>
+                <div className="flex flex-wrap gap-3">
+                  <Button type="button" onClick={() => router.push(withNext("/login", invitePath))}>
+                    Sign in
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => router.push(withNext("/signup", invitePath))}
+                  >
+                    Create account
+                  </Button>
+                </div>
               </div>
+            ) : error ? null : (
+              <p className="text-sm text-muted">Open the invite link from your DM to continue.</p>
             )}
           </Card>
         ) : null}
@@ -296,7 +305,7 @@ export default function WelcomeClient({ csrf, nonce, nonceSig }: WelcomeClientPr
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Button type="button" onClick={handleContinue} disabled={loading}>
+            <Button type="button" onClick={handleContinue} disabled={!canChoose}>
               Continue
             </Button>
             <Link

@@ -5,6 +5,7 @@
  * Players pick their campaign (if more than one exists) and then their
  * character; selections are persisted in usePlayerSession.
  *
+ * PCs assigned to the signed-in account open directly.
  * PCs with a PIN set by the DM are selectable — the player enters the PIN
  * to unlock their character. PCs without a PIN are visible but inaccessible
  * (the DM must set one first).
@@ -18,6 +19,7 @@
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Lock } from "lucide-react";
+import { createSupabaseClient } from "../lib/supabase/client";
 import { useAppStore } from "../lib/store/appStore";
 import { usePlayerSession } from "../lib/store/usePlayerSession";
 import {
@@ -51,6 +53,26 @@ function PlayerSelectContent() {
       router.replace("/player");
     }
   }, [connectParam, connectToGame, router]);
+
+  // Characters assigned to the signed-in account open without a PIN.
+  const [ownPcIds, setOwnPcIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    let ignore = false;
+    const loadOwnPcs = async () => {
+      const supabase = createSupabaseClient();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+      const { data } = await supabase
+        .from("pc_assignments")
+        .select("pc_id")
+        .eq("user_id", session.user.id);
+      if (!ignore) setOwnPcIds(new Set((data ?? []).map((row) => row.pc_id as string)));
+    };
+    loadOwnPcs().catch(() => null);
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   const campaigns = state.campaigns;
 
@@ -97,6 +119,11 @@ function PlayerSelectContent() {
   const [pinError, setPinError] = useState(false);
 
   function handlePcClick(pc: Pc) {
+    if (ownPcIds.has(pc.id)) {
+      selectPc(pc.id);
+      router.push("/player/character");
+      return;
+    }
     if (!pc.pin) return; // no PIN = inaccessible
     setPendingPc(pc);
     setPinInput("");
@@ -199,23 +226,27 @@ function PlayerSelectContent() {
             ) : (
               <ul className="flex flex-col gap-3">
                 {visiblePcs.map((pc) => {
+                  const isOwn = ownPcIds.has(pc.id);
                   const hasPin = Boolean(pc.pin);
+                  const canOpen = isOwn || hasPin;
                   return (
                     <li key={pc.id}>
                       <button
                         type="button"
                         onClick={() => handlePcClick(pc)}
-                        disabled={!hasPin}
+                        disabled={!canOpen}
                         className="w-full text-left disabled:cursor-not-allowed"
                         aria-label={
-                          hasPin
+                          isOwn
+                            ? `Open ${pc.name}`
+                            : hasPin
                             ? `Select ${pc.name} — enter PIN`
                             : `${pc.name} — no PIN set, ask your DM`
                         }
                       >
                         <Card
                           className={`flex items-center gap-4 transition-shadow ${
-                            hasPin
+                            canOpen
                               ? "hover:shadow-xl active:scale-[0.98]"
                               : "opacity-50"
                           }`}
@@ -238,7 +269,11 @@ function PlayerSelectContent() {
                                 .join(" · ")}
                             </p>
                           </div>
-                          {hasPin ? (
+                          {isOwn ? (
+                            <div className="shrink-0 rounded-full bg-accent/10 px-3 py-1 text-xs font-semibold text-accent">
+                              Your character
+                            </div>
+                          ) : hasPin ? (
                             <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-black/10 px-3 py-1 text-xs font-semibold text-muted">
                               <Lock className="h-3 w-3" />
                               Enter PIN

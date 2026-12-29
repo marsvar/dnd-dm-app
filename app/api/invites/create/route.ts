@@ -78,7 +78,9 @@ export async function POST(req: NextRequest) {
     // Best-effort cleanup only.
   }
 
-  const inviteUrl = new URL("/api/invites/accept", req.nextUrl.origin);
+  // The welcome flow always joins as a player, so DM invites are accepted directly.
+  const invitePath = body.role === "dm" ? "/api/invites/accept" : "/player/welcome";
+  const inviteUrl = new URL(invitePath, req.nextUrl.origin);
   inviteUrl.searchParams.set("token", token);
 
   return NextResponse.json({

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import WizardLayout from "../welcome/WizardLayout";
+import { clearActionId, getActionId } from "../welcome/actionId";
 import { Button, Card, FieldLabel, Input, Select } from "../../components/ui";
 import { useAppStore } from "../../lib/store/appStore";
 
@@ -11,7 +12,9 @@ type CreateResponse = {
   status: string;
 };
 
-const ACTION_KEY = "invite-action";
+// A full page load, so the store fetches the campaign the player just joined.
+const openMyPcs = () => window.location.assign("/player");
+
 
 export default function PlayerOnboardingPage() {
   const router = useRouter();
@@ -42,19 +45,6 @@ export default function PlayerOnboardingPage() {
     }
   }, [campaigns, campaignId]);
 
-  const actionId = useMemo(() => {
-    if (allowNew) {
-      const next = crypto.randomUUID();
-      sessionStorage.setItem(ACTION_KEY, next);
-      return next;
-    }
-    const existing = sessionStorage.getItem(ACTION_KEY);
-    if (existing) return existing;
-    const next = crypto.randomUUID();
-    sessionStorage.setItem(ACTION_KEY, next);
-    return next;
-  }, [allowNew]);
-
   const payload = useMemo(
     () => ({
       name,
@@ -77,7 +67,7 @@ export default function PlayerOnboardingPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: inviteMode ? "invite" : "normal",
-          actionId,
+          actionId: getActionId(allowNew),
           payload,
           campaignId: inviteMode ? undefined : campaignId,
           allowNew,
@@ -100,7 +90,7 @@ export default function PlayerOnboardingPage() {
       }
 
       setSuccess(true);
-      sessionStorage.removeItem(ACTION_KEY);
+      clearActionId();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Create failed");
     } finally {
@@ -199,7 +189,7 @@ export default function PlayerOnboardingPage() {
             You can return to My PCs or create another character for this campaign.
           </Card>
           <div className="flex flex-wrap gap-3">
-            <Button type="button" onClick={() => router.push("/player")}>Go to My PCs</Button>
+            <Button type="button" onClick={openMyPcs}>Go to My PCs</Button>
             <Button
               type="button"
               variant="outline"
