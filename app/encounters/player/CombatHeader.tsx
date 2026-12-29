@@ -1,6 +1,7 @@
 // app/encounters/player/CombatHeader.tsx
 "use client";
 import { useCallback, useEffect } from "react";
+import { flushSync } from "react-dom";
 import { ChevronLeft, ChevronRight, Minus, Plus, Undo2 } from "lucide-react";
 import { useAppStore } from "../../lib/store/appStore";
 import type { Encounter, EncounterParticipant } from "../../lib/models/types";
@@ -148,11 +149,11 @@ export function TurnButtons({ encounter }: { encounter: Encounter }) {
 }
 
 /** → ] N next turn, ← [ P previous turn, Ctrl/⌘ Z undo, a digit goes to the amount field. Off while typing or in a dialog. */
-export function useCombatShortcuts(encounterId: string | null) {
+export function useCombatShortcuts(encounterId: string, onShowAmount: () => void) {
   const { advanceEncounterTurn, undoEncounterEvent } = useAppStore();
 
   const handle = useCallback((e: KeyboardEvent) => {
-    if (!encounterId || e.repeat) return;
+    if (e.repeat) return;
     const el = e.target as HTMLElement | null;
     if (el?.closest?.("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
     if (document.querySelector("[role=dialog]")) return;
@@ -168,10 +169,12 @@ export function useCombatShortcuts(encounterId: string | null) {
       e.preventDefault();
       advanceEncounterTurn(encounterId, -1);
     } else if (/^\d$/.test(key)) {
-      // The browser types the digit into the field that now has focus.
+      // The field can sit behind the other tab, and only a visible field takes focus.
+      // The browser then types the digit into it.
+      flushSync(onShowAmount);
       document.getElementById(AMOUNT_FIELD_ID)?.focus();
     }
-  }, [encounterId, advanceEncounterTurn, undoEncounterEvent]);
+  }, [encounterId, advanceEncounterTurn, undoEncounterEvent, onShowAmount]);
 
   useEffect(() => {
     window.addEventListener("keydown", handle);

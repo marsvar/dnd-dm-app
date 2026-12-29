@@ -1,10 +1,10 @@
 // app/encounters/player/CombatScreen.tsx
 "use client";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { cn } from "../../components/ui";
 import type { Encounter } from "../../lib/models/types";
 import { ActingPanel } from "./ActingPanel";
-import { CombatHeader, EncounterButtons, TurnButtons } from "./CombatHeader";
+import { CombatHeader, EncounterButtons, TurnButtons, useCombatShortcuts } from "./CombatHeader";
 import { CombatParticipantList } from "./CombatParticipantList";
 import { PlayerAttackInbox } from "./PlayerAttackInbox";
 import { RecentEvents } from "./RecentEvents";
@@ -28,6 +28,8 @@ export function CombatScreen({ encounter, onOpenSetup, onEndEncounter }: Props) 
   // Both last until the turn passes, then the screen follows whoever is next.
   const [picked, setPicked] = useState<{ id: string; duringTurnOf: string | null } | null>(null);
   const [openTab, setOpenTab] = useState<{ tab: Tab; duringTurnOf: string | null } | null>(null);
+  const showDetails = useCallback(() => setOpenTab({ tab: "details", duringTurnOf: activeId }), [activeId]);
+  useCombatShortcuts(encounter.id, showDetails);
   const { dealDamage, nudge } = useCombatDamage(encounter);
 
   const find = (id: string | null) => encounter.participants.find((p) => p.id === id) ?? null;

@@ -8,7 +8,6 @@ import { useAppStore } from "../../lib/store/appStore";
 import { getDefaultEncounter } from "../../lib/engine/encounterSelectors";
 import { isDefeated } from "../../lib/engine/participantHelpers";
 import { PrepPhase } from "./PrepPhase";
-import { useCombatShortcuts } from "./CombatHeader";
 import { CombatScreen } from "./CombatScreen";
 import type { Encounter } from "../../lib/models/types";
 
@@ -54,7 +53,6 @@ function EncounterRunner() {
   }, [selectedEncounter]);
 
   const isLive = selectedEncounter?.combatMode === "live" && selectedEncounter.status !== "completed";
-  useCombatShortcuts(isLive ? selectedEncounter.id : null);
 
   // The combat screen covers the page, so keep the page behind it from scrolling.
   useEffect(() => {
