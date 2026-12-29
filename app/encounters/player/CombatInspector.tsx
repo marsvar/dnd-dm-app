@@ -21,7 +21,7 @@ interface Props {
   encounter: Encounter;
   pinnedId: string | null;
   onUnpin: () => void;
-  onDamage: (participantId: string, amount: number) => void;
+  onDamage: (participantId: string, amount: number) => string | null;
 }
 
 export function CombatInspector({ encounter, pinnedId, onUnpin, onDamage }: Props) {
@@ -55,7 +55,7 @@ function ParticipantDetails({
   participant: EncounterParticipant;
   isPinned: boolean;
   onUnpin: () => void;
-  onDamage: (participantId: string, amount: number) => void;
+  onDamage: (participantId: string, amount: number) => string | null;
 }) {
   const { dispatchEncounterEvent, removeEncounterParticipant, state } = useAppStore();
   const source = resolveParticipantSource(p, state.pcs, state.monsters);

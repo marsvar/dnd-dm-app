@@ -16,13 +16,14 @@ export function useCombatDamage(encounter: Encounter | null) {
   }, []);
 
   const dealDamage = useCallback((participantId: string, amount: number) => {
-    if (!encounter) return;
-    dispatchEncounterEvent(encounter.id, { t: "DAMAGE_APPLIED", participantId, amount });
+    if (!encounter) return null;
+    const eventId = dispatchEncounterEvent(encounter.id, { t: "DAMAGE_APPLIED", participantId, amount });
     if (encounter.participants.find((p) => p.id === participantId)?.concentrating) {
       if (timer.current) clearTimeout(timer.current);
       setNudge({ id: participantId, dc: Math.max(10, Math.floor(amount / 2)) });
       timer.current = setTimeout(() => setNudge(null), NUDGE_MS);
     }
+    return eventId;
   }, [encounter, dispatchEncounterEvent]);
 
   return { dealDamage, nudge };
