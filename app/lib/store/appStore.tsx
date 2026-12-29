@@ -29,6 +29,7 @@ import {
   editEncounterDetails,
   editEncounterParticipants,
   rebuildEncounterFromEvents,
+  syncPcDeathSaves,
 } from "../engine/encounterEdits";
 import { canStartCombat, deleteCampaignFromState } from "../engine/campaignReducers";
 import { buildPlayerViewSnapshot } from "../engine/playerViewProjection";
@@ -702,17 +703,9 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
 
         // Healing from 0 HP ends the death saves in the encounter, so clear them here too.
         if (fullEvent.t === "HEAL_APPLIED") {
-          const find = (encounters: Encounter[]) =>
-            encounters
-              .find((e) => e.id === encounterId)
-              ?.participants.find((p) => p.id === fullEvent.participantId);
-          const before = find(prev.encounters);
-          const after = find(updatedEncounters);
-          if (before?.kind === "pc" && before.deathSaves && !after?.deathSaves) {
-            updatedPcs = prev.pcs.map((pc) =>
-              pc.id === before.refId ? { ...pc, deathSaves: { ...DEFAULT_DEATH_SAVES } } : pc
-            );
-          }
+          const before = prev.encounters.find((e) => e.id === encounterId);
+          const after = updatedEncounters.find((e) => e.id === encounterId);
+          if (before && after) updatedPcs = syncPcDeathSaves(prev.pcs, before, after);
         }
 
         // HP writeback on encounter completion: sync currentHp / tempHp back to Pc.
@@ -792,26 +785,20 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
   );
 
   const undoEncounterEvent = useCallback((encounterId: string) => {
-    setState((prev) => ({
-      ...prev,
-      encounters: prev.encounters.map((encounter) => {
-        if (encounter.id !== encounterId) {
-          return encounter;
-        }
-        if (!encounter.eventLog.length) {
-          return encounter;
-        }
-        const baseline = getEncounterBaseline(encounter);
-        const eventLog = encounter.eventLog.slice(0, -1);
-        if (!eventLog.length) {
-          return {
-            ...baseline,
-            eventLog: [],
-          };
-        }
-        return rebuildEncounterFromEvents(baseline, eventLog);
-      }),
-    }));
+    setState((prev) => {
+      const encounter = prev.encounters.find((e) => e.id === encounterId);
+      if (!encounter?.eventLog.length) return prev;
+      const baseline = getEncounterBaseline(encounter);
+      const eventLog = encounter.eventLog.slice(0, -1);
+      const undone: Encounter = eventLog.length
+        ? rebuildEncounterFromEvents(baseline, eventLog)
+        : { ...baseline, eventLog: [] };
+      return {
+        ...prev,
+        encounters: prev.encounters.map((e) => (e.id === encounterId ? undone : e)),
+        pcs: syncPcDeathSaves(prev.pcs, encounter, undone),
+      };
+    });
   }, []);
 
   const startEncounter = useCallback((encounterId: string) => {

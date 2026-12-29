@@ -1,4 +1,4 @@
-import type { Encounter, EncounterBaseline } from "../models/types";
+import type { DeathSaves, Encounter, EncounterBaseline, Pc } from "../models/types";
 import type { EncounterEvent, EncounterEventInput } from "./encounterEvents";
 import { applyEncounterEvent } from "./applyEncounterEvent.ts";
 
@@ -74,4 +74,24 @@ export function editEncounterDetails(
       ? { eventLogBase: { ...encounter.eventLogBase, ...details } }
       : {}),
   };
+}
+
+const sameSaves = (a: DeathSaves | null, b: DeathSaves | null) =>
+  a === b ||
+  (!!a && !!b && a.successes === b.successes && a.failures === b.failures && a.stable === b.stable);
+
+/** Copies death saves that changed in the encounter, also through undo, to the character records. */
+export function syncPcDeathSaves(pcs: Pc[], before: Encounter, after: Encounter): Pc[] {
+  const changed = new Map<string, DeathSaves>();
+  for (const next of after.participants) {
+    if (next.kind !== "pc" || !next.refId) continue;
+    const previous = before.participants.find((p) => p.id === next.id);
+    if (!previous || sameSaves(previous.deathSaves ?? null, next.deathSaves ?? null)) continue;
+    changed.set(next.refId, next.deathSaves ?? { successes: 0, failures: 0, stable: false });
+  }
+  if (changed.size === 0) return pcs;
+  return pcs.map((pc) => {
+    const deathSaves = changed.get(pc.id);
+    return deathSaves ? { ...pc, deathSaves } : pc;
+  });
 }

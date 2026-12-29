@@ -4,8 +4,9 @@ import {
   editEncounterDetails,
   editEncounterParticipants,
   rebuildEncounterFromEvents,
+  syncPcDeathSaves,
 } from "../encounterEdits.ts";
-import type { Encounter, EncounterBaseline, EncounterParticipant } from "../../models/types.ts";
+import type { Encounter, EncounterBaseline, EncounterParticipant, Pc } from "../../models/types.ts";
 import type { EncounterEvent } from "../encounterEvents.ts";
 
 const at = "2026-12-29T00:00:00.000Z";
@@ -99,5 +100,36 @@ describe("typing in a field", () => {
     const next = type(type(start, 1, "k1"), 14, "k2");
     assert.deepEqual(next.eventLog.map((e) => e.id), ["e1", "k2"]);
     assert.equal(next.participants[0].currentHp, 14);
+  });
+});
+
+describe("syncPcDeathSaves", () => {
+  const start: EncounterBaseline = {
+    ...baseline,
+    participants: [{ ...goblin, id: "p1", name: "Pip", kind: "pc", refId: "pip", currentHp: 0 }],
+  };
+  const saves = { successes: 1, failures: 2, stable: false };
+  const none = { successes: 0, failures: 0, stable: false };
+  const log: EncounterEvent[] = [
+    { id: "e1", at, t: "DEATH_SAVES_SET", participantId: "p1", pcId: "pip", value: saves },
+    { id: "e2", at, t: "HEAL_APPLIED", participantId: "p1", amount: 4 },
+  ];
+  const fresh = rebuildEncounterFromEvents(start, []);
+  const dying = rebuildEncounterFromEvents(start, log.slice(0, 1));
+  const healed = rebuildEncounterFromEvents(start, log);
+  const pcs = [{ id: "pip", deathSaves: saves }, { id: "other", deathSaves: saves }] as Pc[];
+
+  it("clears on heal and restores when the heal is undone", () => {
+    const cleared = syncPcDeathSaves(pcs, dying, healed);
+    assert.deepEqual(cleared.map((pc) => pc.deathSaves), [none, saves]);
+    assert.deepEqual(syncPcDeathSaves(cleared, healed, dying), pcs);
+  });
+
+  it("resets when the only death save is undone", () => {
+    assert.deepEqual(syncPcDeathSaves(pcs, dying, fresh)[0].deathSaves, none);
+  });
+
+  it("leaves the records alone when nothing changed", () => {
+    assert.equal(syncPcDeathSaves(pcs, healed, healed), pcs);
   });
 });
