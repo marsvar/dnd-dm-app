@@ -11,6 +11,14 @@ type MonsterPrompt = {
   };
 };
 
+type GeminiPayload = {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }>;
+    };
+  }>;
+};
+
 type ResultItem = {
   promptId: string;
   candidate: number;
@@ -66,7 +74,7 @@ const buildPromptText = (prompt: MonsterPrompt) => {
 };
 
 const parseResponseImages = (bodyText: string) => {
-  const payloads: any[] = [];
+  const payloads: GeminiPayload[] = [];
   const trimmed = bodyText.trim();
 
   if (!trimmed) {
@@ -75,7 +83,7 @@ const parseResponseImages = (bodyText: string) => {
 
   if (trimmed.startsWith("[")) {
     try {
-      const parsed = JSON.parse(trimmed) as any[];
+      const parsed = JSON.parse(trimmed) as GeminiPayload[];
       payloads.push(...parsed);
       return payloads;
     } catch {
@@ -109,7 +117,7 @@ const parseResponseImages = (bodyText: string) => {
   return payloads;
 };
 
-const extractImageData = (payloads: any[]) => {
+const extractImageData = (payloads: GeminiPayload[]) => {
   for (const payload of payloads) {
     const candidatesList = payload?.candidates ?? [];
     for (const candidate of candidatesList) {

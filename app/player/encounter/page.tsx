@@ -104,36 +104,6 @@ export default function PlayerEncounterPage() {
     </Card>
   ) : null;
 
-  if (snapshot && snapshotEncounter === null) {
-    return (
-      <PlayerShell realtimeStatus={snapshot || status === "loading" ? status : null}>
-        {statusBanner}
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <Swords size={40} className="mb-4 text-muted" strokeWidth={1.2} />
-          <p className="text-lg font-semibold text-foreground">No active encounter</p>
-          <p className="mt-1 text-sm text-muted">
-            Your DM hasn&apos;t started combat yet. Stand by.
-          </p>
-        </div>
-      </PlayerShell>
-    );
-  }
-
-  if (!snapshot && !localEncounter) {
-    return (
-      <PlayerShell realtimeStatus={snapshot || status === "loading" ? status : null}>
-        {statusBanner}
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <Swords size={40} className="mb-4 text-muted" strokeWidth={1.2} />
-          <p className="text-lg font-semibold text-foreground">No active encounter</p>
-          <p className="mt-1 text-sm text-muted">
-            Your DM hasn&apos;t started combat yet. Stand by.
-          </p>
-        </div>
-      </PlayerShell>
-    );
-  }
-
   const encounterId = snapshotEncounter?.id ?? localEncounter?.id ?? null;
   const encounterRound = snapshotEncounter?.round ?? localEncounter?.round ?? 1;
   const activeParticipantId =
@@ -223,6 +193,37 @@ export default function PlayerEncounterPage() {
     if (!activeParticipantId) return null;
     return participantViews.find((p) => p.id === activeParticipantId)?.name ?? null;
   }, [participantViews, activeParticipantId]);
+
+  // Early returns must stay below every hook so hook order is stable when combat starts.
+  if (snapshot && snapshotEncounter === null) {
+    return (
+      <PlayerShell realtimeStatus={snapshot || status === "loading" ? status : null}>
+        {statusBanner}
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <Swords size={40} className="mb-4 text-muted" strokeWidth={1.2} />
+          <p className="text-lg font-semibold text-foreground">No active encounter</p>
+          <p className="mt-1 text-sm text-muted">
+            Your DM hasn&apos;t started combat yet. Stand by.
+          </p>
+        </div>
+      </PlayerShell>
+    );
+  }
+
+  if (!snapshot && !localEncounter) {
+    return (
+      <PlayerShell realtimeStatus={snapshot || status === "loading" ? status : null}>
+        {statusBanner}
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <Swords size={40} className="mb-4 text-muted" strokeWidth={1.2} />
+          <p className="text-lg font-semibold text-foreground">No active encounter</p>
+          <p className="mt-1 text-sm text-muted">
+            Your DM hasn&apos;t started combat yet. Stand by.
+          </p>
+        </div>
+      </PlayerShell>
+    );
+  }
 
   const isMyTurn =
     activeParticipantId !== null && myParticipant?.id === activeParticipantId;

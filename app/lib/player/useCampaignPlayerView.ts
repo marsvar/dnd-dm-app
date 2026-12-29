@@ -110,6 +110,8 @@ export function useCampaignPlayerView(campaignId: string | null) {
 
   useEffect(() => {
     if (!campaignId) {
+      // Reset local view state together with the realtime subscription it mirrors.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setStatus("paused");
       setPayload(null);
       payloadRef.current = null;
