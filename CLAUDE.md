@@ -438,7 +438,7 @@ Current coverage: unit tests exist and are well-structured. Integration and smok
 - **`hydrated` is hardcoded to `true` in appStore** — `const hydrated = true`. The hydration flash prevention is incomplete (roleStore has it properly; appStore does not).
 - **Button has icon-only usage in some pages** — `campaigns/page.tsx` uses `<Trash2>` in a Button without a text label (aria-label only). Revisit for consistency.
 - **Auth pattern: always use `onAuthStateChange`, never one-shot `getUser()`** — Components in the root layout (DmLayoutGuard, Nav, appStore) mount before the user is logged in. `getUser()` with `[]` deps runs once, gets null, and never re-runs. Use `onAuthStateChange` with subscription cleanup for any component that needs to react to auth state. In appStore, only fire the Supabase fetch on `INITIAL_SESSION` and `SIGNED_IN` events (not `TOKEN_REFRESHED`).
-- **Pre-March data is not imported** — `user_app_state` holds blobs from before the tables were normalized. Nothing reads it. Do not drop it before an import exists.
+- **`user_app_state` is legacy** — it holds blobs from before March 2026, copied into the normalized tables by `import_legacy_app_state` on 2026-12-29. Nothing reads it. Keep it as a backup until the owner agrees to drop it.
 - **One campaign per PC in the cloud** — `pcs.campaign_id` is a single value, so a PC in two parties shows "Not saved".
 - **SRD monster edits are local only** — only `source: "Custom"` monsters sync (`user_monsters`).
 
