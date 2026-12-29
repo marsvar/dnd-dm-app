@@ -59,6 +59,16 @@ async function fetchAll(
   }
 }
 
+/**
+ * The app used to insert events in one batch without a row id or seq. Order those by
+ * their own time, and adopt the row id so that undo deletes the row that exists.
+ */
+function withRowIds(rows: Row[]): Row[] {
+  return rows
+    .map((row) => ({ ...row, seq: row.seq as number, event: { ...(row.event as { at: string }), id: row.id } }))
+    .sort((a, b) => a.seq - b.seq || a.event.at.localeCompare(b.event.at));
+}
+
 export async function fetchCloudState(
   supabase: SupabaseClient,
   userId: string,
@@ -70,7 +80,7 @@ export async function fetchCloudState(
     fetchAll(supabase, "pcs", "id, campaign_id, name, data, created_by, created_at", ["created_at", "id"]),
     fetchAll(supabase, "pc_assignments", "pc_id, campaign_id, user_id, assigned_at", ["pc_id"]),
     fetchAll(supabase, "encounters", "id, campaign_id, name, location, status, baseline, created_at", ["created_at", "id"]),
-    fetchAll(supabase, "encounter_events", "id, encounter_id, event, seq, created_at", ["encounter_id", "seq", "created_at", "id"]),
+    fetchAll(supabase, "encounter_events", "id, encounter_id, event, seq, created_at", ["encounter_id", "seq", "id"]),
     fetchAll(supabase, "notes", "id, campaign_id, title, body, tags, created_at", ["created_at", "id"]),
     fetchAll(supabase, "log_entries", "id, campaign_id, encounter_id, text, timestamp, created_at, source", ["timestamp", "id"]),
     fetchAll(supabase, "user_monsters", "id, data", ["created_at", "id"]),
@@ -82,7 +92,7 @@ export async function fetchCloudState(
     pcs,
     pcAssignments: assignments,
     encounters,
-    encounterEvents: events,
+    encounterEvents: withRowIds(events),
     notes,
     logEntries: log,
     seed,

@@ -330,24 +330,33 @@ describe("cloud sync", () => {
     assert.deepEqual(db.rows("encounter_events").map((r) => r.seq), [0, 1]);
   });
 
-  it("orders events saved before seq existed by time, before later events", async () => {
-    const eventLog: Encounter["eventLog"] = [
-      { id: uid(42), at: "2026-01-01T00:00:01.000Z", t: "ROUND_SET", value: 4 },
-      { id: uid(41), at: "2026-01-01T00:00:02.000Z", t: "ROUND_SET", value: 5 },
-    ];
-    const a = browser(1, { ...party, encounters: [encounter(uid(20), { eventLog })] });
+  it("reads events saved without seq or a matching row id, and can undo them", async () => {
+    const a = browser(1, { ...party, encounters: [encounter(uid(20), { eventLog: [] })] });
     await a.open();
-    for (const row of db.rows("encounter_events")) row.seq = 0;
+    const event = (id: number, second: number, value: number) => ({
+      id: uid(id), at: `2026-01-01T00:00:0${second}.000Z`, t: "ROUND_SET" as const, value,
+    });
+    // One batch, as the old app wrote it: same created_at, ids made by the database.
+    db.rows("encounter_events").push(
+      { id: uid(51), encounter_id: uid(20), event: event(41, 2, 5), seq: 0, created_at: AT },
+      { id: uid(52), encounter_id: uid(20), event: event(42, 1, 4), seq: 0, created_at: AT }
+    );
 
+    const values = (log: Encounter["eventLog"]) => log.map((e) => (e.t === "ROUND_SET" ? e.value : null));
     const b = browser(2);
     await b.open();
-    assert.deepEqual(b.state.encounters[0].eventLog, eventLog);
+    const loaded = b.state.encounters[0];
+    assert.deepEqual(values(loaded.eventLog), [4, 5]);
 
-    const longer = [...eventLog, { id: uid(40), at: AT, t: "ROUND_SET" as const, value: 6 }];
-    await b.edit({ encounters: [{ ...b.state.encounters[0], eventLog: longer }] });
+    await b.edit({ encounters: [{ ...loaded, eventLog: loaded.eventLog.slice(0, 1) }] });
+    assert.deepEqual(db.rows("encounter_events").map((row) => row.id), [uid(52)]);
+
+    await b.edit({
+      encounters: [{ ...loaded, eventLog: [loaded.eventLog[0], event(43, 3, 6)] }],
+    });
     const c = browser(3);
     await c.open();
-    assert.deepEqual(c.state.encounters[0].eventLog, longer);
+    assert.deepEqual(values(c.state.encounters[0].eventLog), [4, 6]);
   });
 
   it("keeps characters when their campaign is deleted", async () => {
