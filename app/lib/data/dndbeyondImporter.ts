@@ -163,13 +163,20 @@ export function mapDndBeyondCharacter(raw: any): Omit<Pc, "id"> {
   const proficiencyBonus = getProficiencyBonus(level);
 
   // ── HP ───────────────────────────────────────────────────────────────────────
+  // baseHitPoints is the hit dice only. Constitution, and feats such as Tough, count per level.
+  const characterLevel = classes.reduce((sum, c) => sum + (Number(c.level) || 0), 0) || level;
+  const perLevelBonus = allMods
+    .filter((m) => m.type === "bonus" && m.subType === "hit-points-per-level")
+    .reduce((sum, m) => sum + (Number(m.fixedValue ?? m.value) || 0), 0);
   const maxHp =
-    ((data.baseHitPoints as number) ?? 8) +
-    ((data.bonusHitPoints as number) ?? 0);
-  const currentHp =
-    data.overrideHitPoints != null
-      ? (data.overrideHitPoints as number)
-      : Math.max(0, maxHp - ((data.removedHitPoints as number) ?? 0));
+    (data.overrideHitPoints as number | null) ??
+    Math.max(
+      1,
+      ((data.baseHitPoints as number) ?? 8) +
+        ((data.bonusHitPoints as number) ?? 0) +
+        (getAbilityMod(abilities.con) + perLevelBonus) * characterLevel
+    );
+  const currentHp = Math.max(0, maxHp - ((data.removedHitPoints as number) ?? 0));
   const tempHp = (data.temporaryHitPoints as number) ?? 0;
 
   // ── Race & Background ────────────────────────────────────────────────────────

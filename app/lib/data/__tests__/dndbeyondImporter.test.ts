@@ -107,3 +107,16 @@ test("domain spells are asked for and always prepared", () => {
   addAlwaysPrepared(data, 7, [spell("Bless", 1)]);
   assert.deepEqual(mapDndBeyondSpellcasting(data).spells!.map((s) => [s.name, s.prepared]), [["Bless", true], ["Shield", true]]);
 });
+
+test("max HP counts Constitution and per-level bonuses, and an override replaces it", () => {
+  const hp = (more: Json) => {
+    const pc = mapDndBeyondCharacter({ success: true, data: {
+      classes: [wizard()], baseHitPoints: 14, removedHitPoints: 5, stats: [{ id: 3, value: 15 }], ...more,
+    } });
+    return [pc.maxHp, pc.currentHp];
+  };
+  assert.deepEqual(hp({}), [20, 15]);
+  const tough = { type: "bonus", subType: "hit-points-per-level", value: 2 };
+  assert.deepEqual(hp({ modifiers: { feat: [tough] } }), [26, 21]);
+  assert.deepEqual(hp({ overrideHitPoints: 30 }), [30, 25]);
+});
