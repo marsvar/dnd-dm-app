@@ -221,11 +221,11 @@ export default function Home() {
               </div>
             </div>
             <Link
-              href="/encounters/player"
+              href={`/encounters/player?id=${activeEncounter.id}`}
               className="shrink-0 flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-150 hover:opacity-90"
               style={{
                 backgroundColor: "var(--combat-active-border)",
-                color: "var(--combat-bg)",
+                color: "var(--on-accent)",
               }}
             >
               Resume

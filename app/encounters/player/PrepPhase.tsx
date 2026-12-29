@@ -2,12 +2,13 @@
 "use client";
 import { useState, useCallback, useEffect } from "react";
 import {
-  Button, Input, Card, Pill, cn,
+  Button, Input, cn,
 } from "../../components/ui";
 import { ParticipantAvatar } from "../../components/ParticipantAvatar";
 import { TurnOrderPreview } from "../../components/TurnOrderPreview";
 import { useAppStore } from "../../lib/store/appStore";
 import { getInitiativeMod } from "../../lib/engine/participantHelpers";
+import { formatMod } from "../../lib/engine/pcEngine";
 import type { Encounter } from "../../lib/models/types";
 
 interface Props {
@@ -15,7 +16,7 @@ interface Props {
 }
 
 export function PrepPhase({ encounter }: Props) {
-  const { dispatchEncounterEvent, startEncounter, state } = useAppStore();
+  const { dispatchEncounterEvent, startEncounter, stopEncounter, state } = useAppStore();
   const pcs = state.pcs;
   const monsters = state.monsters;
 
@@ -71,8 +72,9 @@ export function PrepPhase({ encounter }: Props) {
 
   const handleLaunch = useCallback(() => {
     dispatchEncounterEvent(encounter.id, { t: "COMBAT_MODE_SET", mode: "live" });
-    startEncounter(encounter.id);
-  }, [encounter.id, dispatchEncounterEvent, startEncounter]);
+    // Coming back from setup keeps the turn; starting again would reset it.
+    if (!encounter.isRunning) startEncounter(encounter.id);
+  }, [encounter.id, encounter.isRunning, dispatchEncounterEvent, startEncounter]);
 
   // ⌘↵ keyboard shortcut to launch combat
   useEffect(() => {
@@ -88,11 +90,8 @@ export function PrepPhase({ encounter }: Props) {
 
   return (
     <div className="space-y-6">
-      {/* PREP status badge */}
-      <Pill label="PREP — Roll Initiative" tone="neutral" className="self-start" />
-
       {/* Initiative table */}
-      <Card>
+      <div>
         <div className="flex items-center justify-between mb-4">
           <span className="text-xs font-bold uppercase tracking-widest text-muted">
             Initiative Order
@@ -103,12 +102,12 @@ export function PrepPhase({ encounter }: Props) {
         </div>
 
         {/* Column headers */}
-        <div className="grid grid-cols-[28px_1fr_100px_52px_80px] gap-3 items-center px-2 pb-2 border-b border-black/10">
+        <div className="grid grid-cols-[28px_1fr_136px] sm:grid-cols-[28px_1fr_136px_52px_80px] gap-3 items-center px-2 pb-2 border-b border-black/10">
           <div />
           <span className="text-[0.62rem] font-bold uppercase tracking-widest text-muted">Participant</span>
           <span className="text-[0.62rem] font-bold uppercase tracking-widest text-muted text-center">Initiative</span>
-          <span className="text-[0.62rem] font-bold uppercase tracking-widest text-muted text-center">AC</span>
-          <span className="text-[0.62rem] font-bold uppercase tracking-widest text-muted text-center">HP</span>
+          <span className="hidden text-[0.62rem] font-bold uppercase tracking-widest text-muted text-center sm:block">AC</span>
+          <span className="hidden sm:block text-[0.62rem] font-bold uppercase tracking-widest text-muted text-center">HP</span>
         </div>
 
         {/* Participant rows */}
@@ -124,7 +123,7 @@ export function PrepPhase({ encounter }: Props) {
               <div
                 key={p.id}
                 className={cn(
-                  "grid grid-cols-[28px_1fr_100px_52px_80px] gap-3 items-center py-2.5 px-2 transition-opacity",
+                  "grid grid-cols-[28px_1fr_136px] sm:grid-cols-[28px_1fr_136px_52px_80px] gap-3 items-center py-2.5 px-2 transition-opacity",
                   hasInit ? "opacity-100" : "opacity-65"
                 )}
               >
@@ -140,7 +139,8 @@ export function PrepPhase({ encounter }: Props) {
                     type="number"
                     value={displayVal}
                     placeholder="—"
-                    className="w-12 text-center font-mono font-bold text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    aria-label={`Initiative for ${p.name}`}
+                    className="w-14 px-1 text-center font-mono font-bold text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                     onChange={(e) =>
                       setInitDrafts((prev) => ({ ...prev, [p.id]: e.target.value }))
                     }
@@ -152,16 +152,17 @@ export function PrepPhase({ encounter }: Props) {
                   {!hasInit && (
                     <Button
                       variant="ghost"
+                      className="whitespace-nowrap px-2 font-mono"
                       onClick={() => rollOne(p.id)}
                       aria-label={`Roll initiative for ${p.name}`}
                     >
-                      d20
+                      d20{formatMod(getInitiativeMod(p, pcs, monsters))}
                     </Button>
                   )}
                 </div>
 
-                <div className="text-center font-mono font-bold text-sm">{p.ac ?? "—"}</div>
-                <div className="text-center font-mono text-sm">
+                <div className="hidden text-center font-mono font-bold text-sm sm:block">{p.ac ?? "—"}</div>
+                <div className="hidden text-center font-mono text-sm sm:block">
                   {p.currentHp !== null && p.maxHp !== null
                     ? `${p.currentHp}/${p.maxHp}` : "—"}
                 </div>
@@ -169,13 +170,17 @@ export function PrepPhase({ encounter }: Props) {
             );
           })}
         </div>
-      </Card>
+      </div>
 
       {/* Live turn order preview — pass pre-sorted array to avoid duplicating sort logic */}
       <TurnOrderPreview participants={sorted} />
 
       {/* Footer must come BEFORE the spacer so the spacer provides clearance */}
-      <PrepLaunchFooter encounter={encounter} onLaunch={handleLaunch} />
+      <PrepLaunchFooter
+        encounter={encounter}
+        onLaunch={handleLaunch}
+        onStop={() => stopEncounter(encounter.id)}
+      />
 
       {/* Spacer for fixed footer */}
       <div className="h-20" />
@@ -186,27 +191,30 @@ export function PrepPhase({ encounter }: Props) {
 export function PrepLaunchFooter({
   encounter,
   onLaunch,
+  onStop,
 }: {
   encounter: Encounter;
   onLaunch: () => void;
+  onStop: () => void;
 }) {
   const rolledCount = encounter.participants.filter((p) => p.initiative !== null).length;
   const totalCount = encounter.participants.length;
   const pending = totalCount - rolledCount;
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-10 flex items-center justify-between gap-4 border-t border-black/10 bg-background/90 px-6 py-3 backdrop-blur-sm">
+    <div className="fixed bottom-0 left-0 right-0 z-10 flex items-center justify-between gap-4 border-t border-black/10 bg-background/90 px-4 py-3 backdrop-blur-sm sm:px-6">
       <span className="text-sm text-muted">
         <strong className="text-foreground">{rolledCount} of {totalCount}</strong>{" "}
         initiatives rolled{pending > 0 && ` · ${pending} pending`}
       </span>
       <div className="flex items-center gap-3">
-        <Button variant="ghost" onClick={onLaunch}>
-          Skip unrolled →
-        </Button>
-        <Button variant="primary" onClick={onLaunch} aria-label="Launch Combat (⌘Enter)">
-          ⚔ Launch Combat
-          <span className="ml-2 font-mono text-[0.65rem] opacity-50">⌘↵</span>
+        {encounter.isRunning && (
+          <Button variant="outline" onClick={onStop}>
+            Stop combat
+          </Button>
+        )}
+        <Button variant="primary" onClick={onLaunch} disabled={!totalCount}>
+          {encounter.isRunning ? "Back to combat" : "Start combat"}
         </Button>
       </div>
     </div>

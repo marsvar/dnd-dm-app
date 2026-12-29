@@ -696,7 +696,7 @@ export default function EncounterBuilderPage() {
                   </Button>
                   <Button
                     variant="primary"
-                    onClick={() => router.push("/encounters/player")}
+                    onClick={() => router.push(`/encounters/player?id=${encounter.id}`)}
                     disabled={encounter.participants.length === 0}
                     className={encounter.participants.length === 0 ? "opacity-40" : ""}
                   >
@@ -857,9 +857,9 @@ export default function EncounterBuilderPage() {
           </div>
 
           {/* Two-column: picker left, roster right */}
-          <div className="mt-4 grid grid-cols-2 gap-4">
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
             {/* Left: MonsterPicker + party toggles */}
-            <div className="space-y-3 rounded-2xl border border-black/10 bg-surface-strong p-4">
+            <div className="min-w-0 space-y-3 rounded-2xl border border-black/10 bg-surface-strong p-4">
               <MonsterPicker
                 monsters={state.monsters}
                 onPickMonster={(monster) => addMonsterToCreateDraft(monster.id)}
