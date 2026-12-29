@@ -1,8 +1,9 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Button, Card, Checkbox, cn, Dialog, DialogClose, DialogContent, DialogTitle, Input, PageShell, Skeleton } from "../components/ui";
+import { DETAILS_CLASS, SelectableRow, useRevealDetails } from "../components/ListWithDetails";
 import { PartyRow } from "../components/PartyRow";
 import { PcDetails } from "../components/PcDetails";
 import { useAppStore } from "../lib/store/appStore";
@@ -54,7 +55,7 @@ function Party() {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const wantedId = pickedId ?? linkedId;
   const selected = party.find((pc) => pc.id === wantedId) ?? party[0] ?? null;
-  const detailsRef = useRef<HTMLDivElement>(null);
+  const { detailsRef, reveal } = useRevealDetails();
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -199,10 +200,7 @@ function Party() {
 
   const select = (id: string) => {
     setPickedId(id);
-    // On narrow screens the details are below the list, so bring them into view.
-    if (!window.matchMedia("(min-width: 80rem)").matches) {
-      requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ block: "start" }));
-    }
+    reveal();
   };
 
   const hasImports = party.some((pc) => pc.importSource === "dndbeyond" && pc.importId);
@@ -254,19 +252,9 @@ function Party() {
             <ul className="-mx-2 -my-1 space-y-0.5">
               {party.map((pc) => (
                 <li key={pc.id}>
-                  <button
-                    type="button"
-                    aria-pressed={pc.id === selected?.id}
-                    onClick={() => select(pc.id)}
-                    className={cn(
-                      "block w-full rounded-lg text-left",
-                      pc.id === selected?.id
-                        ? "bg-surface-strong shadow-[inset_0_0_0_2px_var(--accent)]"
-                        : "hover:bg-surface-strong"
-                    )}
-                  >
+                  <SelectableRow isSelected={pc.id === selected?.id} onSelect={() => select(pc.id)}>
                     <PartyRow pc={pc} playerName={playerOf(pc.id)?.display_name ?? pc.playerName} />
-                  </button>
+                  </SelectableRow>
                 </li>
               ))}
             </ul>
@@ -292,7 +280,7 @@ function Party() {
         </Card>
 
         {mounted && selected && (
-          <div ref={detailsRef} className="scroll-mt-[calc(var(--bar-height)+0.75rem)]">
+          <div ref={detailsRef} className={DETAILS_CLASS}>
             <Card>
               <PcDetails
                 key={selected.id}

@@ -7,10 +7,6 @@ import {
   Checkbox,
   cn,
   ConditionChip,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
   FieldLabel,
   HpBar,
   Input,
@@ -20,6 +16,7 @@ import {
   TabsTrigger,
   Textarea,
 } from "./ui";
+import { ConfirmDialog } from "./ConfirmDialog";
 import {
   ABILITY_ABBREV,
   ALL_SKILLS,
@@ -719,23 +716,14 @@ export function PcDetails({ pc, onUpdate, onRemove, player }: PcDetailsProps) {
         <TabsContent value="background" className="pt-4"><BackgroundTab pc={pc} update={update} /></TabsContent>
       </Tabs>
 
-      <Dialog open={isRemoveOpen} onOpenChange={setIsRemoveOpen}>
-        <DialogContent maxWidth="sm">
-          <DialogTitle>Delete {pc.name}?</DialogTitle>
-          <p className="mt-2 text-sm text-muted">
-            The character sheet is deleted for you and for the player. There is no undo.
-          </p>
-          <div className="mt-5 flex justify-end gap-2">
-            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
-            <Button
-              onClick={onRemove}
-              className="bg-[var(--btn-damage-bg)] text-[color:var(--btn-damage-fg)] hover:bg-[var(--btn-damage-bg)] hover:opacity-90"
-            >
-              Delete character
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={isRemoveOpen}
+        onOpenChange={setIsRemoveOpen}
+        title={`Delete ${pc.name}?`}
+        text="The character sheet is deleted for you and for the player. There is no undo."
+        action="Delete character"
+        onConfirm={onRemove}
+      />
     </div>
   );
 }

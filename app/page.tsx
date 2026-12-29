@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  Button, Card, Dialog, DialogClose, DialogContent, DialogTitle, EncounterStatusBadge, LinkButton, PageShell,
+  Button, Card, EncounterStatusBadge, LinkButton, PageShell,
 } from "./components/ui";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { PartyRow } from "./components/PartyRow";
 import { getOpenLedCampaign, getPartyPcs } from "./lib/engine/campaignSelectors";
 import type { Encounter } from "./lib/models/types";
@@ -82,7 +83,7 @@ export default function Home() {
         </Section>
 
         <div className="space-y-4">
-          <Section title="Encounters" href="/encounters/builder" action="Build encounter">
+          <Section title="Encounters" href="/encounters" action="Build encounter">
             {encounters.length === 0 ? (
               <Empty>No encounters yet. Build one before the session.</Empty>
             ) : (
@@ -130,29 +131,14 @@ export default function Home() {
         <Button variant="outline" onClick={() => setIsResetOpen(true)}>Reset all data</Button>
       </div>
 
-      <Dialog open={isResetOpen} onOpenChange={setIsResetOpen}>
-        <DialogContent maxWidth="sm">
-          <DialogTitle>Reset all data?</DialogTitle>
-          <p className="mt-2 text-sm text-muted">
-            This will permanently delete all monsters, PCs, encounters, notes, and log entries.
-            There is no undo.
-          </p>
-          <div className="mt-5 flex justify-end gap-2">
-            <DialogClose asChild>
-              <Button variant="outline">Cancel</Button>
-            </DialogClose>
-            <Button
-              onClick={() => {
-                resetState();
-                setIsResetOpen(false);
-              }}
-              className="bg-[var(--btn-damage-bg)] text-[color:var(--btn-damage-fg)] hover:bg-[var(--btn-damage-bg)] hover:opacity-90"
-            >
-              Yes, reset everything
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={isResetOpen}
+        onOpenChange={setIsResetOpen}
+        title="Reset all data?"
+        text="This will permanently delete all monsters, PCs, encounters, notes, and log entries. There is no undo."
+        action="Yes, reset everything"
+        onConfirm={resetState}
+      />
     </PageShell>
   );
 }

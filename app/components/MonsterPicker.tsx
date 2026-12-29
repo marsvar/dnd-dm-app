@@ -65,10 +65,12 @@ export function MonsterPicker({
     null;
 
   return (
-    <div className="space-y-2">
-      <div className="grid gap-2 md:grid-cols-[1.4fr_1fr_1fr] md:items-center">
+    <div className="@container space-y-2">
+      <div className="grid grid-cols-2 gap-2 @lg:grid-cols-[1.4fr_1fr_1fr]">
         <Input
           placeholder="Search monsters"
+          aria-label="Search monsters"
+          className="col-span-2 @lg:col-span-1"
           value={monsterQuery}
           disabled={disabled}
           onChange={(event) => setMonsterQuery(event.target.value)}
@@ -112,6 +114,7 @@ export function MonsterPicker({
           }}
         />
         <Select
+          aria-label="Challenge"
           value={monsterCrFilter}
           disabled={disabled}
           onChange={(event) => setMonsterCrFilter(event.target.value)}
@@ -124,6 +127,7 @@ export function MonsterPicker({
           ))}
         </Select>
         <Select
+          aria-label="Type"
           value={monsterTypeFilter}
           disabled={disabled}
           onChange={(event) => setMonsterTypeFilter(event.target.value)}
@@ -154,7 +158,7 @@ export function MonsterPicker({
                   "flex items-center gap-1 rounded-lg border transition",
                   effectiveHighlightedMonsterId === monster.id
                     ? "border-accent bg-surface-strong"
-                    : "border-black/10 bg-surface"
+                    : "border-line bg-surface"
                 )}
               >
                 <button
@@ -164,8 +168,8 @@ export function MonsterPicker({
                   disabled={disabled}
                 >
                   <ParticipantAvatar name={monster.name} visual={monster.visual} size="sm" />
-                  <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2.5">
-                    <span className="min-w-0 sm:flex-1">
+                  <span className="flex min-w-0 flex-1 flex-col @lg:flex-row @lg:items-center @lg:gap-2.5">
+                    <span className="min-w-0 @lg:flex-1">
                       <span className="block truncate text-sm font-semibold leading-tight text-foreground">
                         {monster.name}
                       </span>
@@ -193,7 +197,7 @@ export function MonsterPicker({
             ))}
           </ul>
         ) : (
-          <p className="rounded-xl border border-black/10 bg-surface-strong px-3 py-3 text-sm text-muted">
+          <p className="rounded-xl border border-line bg-surface-strong px-3 py-3 text-sm text-muted">
             {emptyMessage}
           </p>
         )}

@@ -41,7 +41,7 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | D&D Beyond importer | ✅ Done | URL import + `persistToCloud`/`importSource`/`importId` fields on Pc |
 | Cloud save | ✅ Done | Row-level sync with a local ledger; save status in the nav; custom monsters included |
 | Overview | ✅ Done | Resume combat, party, encounters and latest notes on one screen, no hero |
-| New design | 🚧 In progress | "Skifer" theme, menu on the left, full width, and the three-column combat screen are built. Overview and party are rebuilt too: the party page is a list with the selected character beside it (`PartyRow`, `PcDetails`). Encounters, bestiary, notes and the player pages still have their old layout inside the new frame |
+| New design | 🚧 In progress | "Skifer" theme, menu on the left, full width, and the three-column combat screen are built. Overview and party are rebuilt too: the party page is a list with the selected character beside it (`PartyRow`, `PcDetails`). Encounters (`/encounters` is the builder), bestiary and notes use the same list and details (`ListWithDetails`). The player pages still have their old layout inside the new frame |
 | Combat CSS tokens | ✅ Done | `--combat-*` tokens derive from the theme tokens, so the combat screen follows light and dark mode |
 | Export / session log | 📋 Planned | Log entries exist; no export UI |
 
