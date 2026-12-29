@@ -23,8 +23,72 @@ import {
 } from "../components/ui";
 import { useAppStore } from "../lib/store/appStore";
 import { ParticipantAvatar } from "../components/ParticipantAvatar";
-import { CheckCircle, Moon, Sunset, Trash2, Users } from "lucide-react";
+import { CheckCircle, Moon, Sunset, Trash2, UserPlus, Users } from "lucide-react";
 import { applyLongRest, applyShortRest } from "../lib/engine/pcEngine";
+
+// ---------------------------------------------------------------------------
+// Sub-component: create and copy a player invite link
+// ---------------------------------------------------------------------------
+function InvitePlayerSection({ campaignId }: { campaignId: string }) {
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [status, setStatus] = useState<"idle" | "creating" | "copied">("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  const copy = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setStatus("copied");
+    } catch {
+      // Clipboard can be blocked; the link stays visible for manual copy.
+      setStatus("idle");
+    }
+  };
+
+  const createInvite = async () => {
+    setStatus("creating");
+    setError(null);
+    setInviteUrl(null);
+    try {
+      const res = await fetch("/api/invites/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ campaignId, role: "player" }),
+      });
+      if (!res.ok) {
+        throw new Error(
+          res.status === 403
+            ? "This campaign isn't saved to the cloud yet. Wait a moment and try again."
+            : "Could not create the invite link. Try again."
+        );
+      }
+      const data = (await res.json()) as { inviteUrl: string };
+      setInviteUrl(data.inviteUrl);
+      await copy(data.inviteUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the invite link.");
+      setStatus("idle");
+    }
+  };
+
+  return (
+    <div className="space-y-2 border-t border-black/10 pt-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="outline" onClick={createInvite} disabled={status === "creating"}>
+          <UserPlus size={14} />
+          <span className="ml-1.5">{status === "creating" ? "Creating…" : "Invite player"}</span>
+        </Button>
+        <p className="text-xs text-muted">One link per player. Valid for 7 days.</p>
+      </div>
+      {inviteUrl && (
+        <div className="flex items-center gap-2">
+          <Input readOnly value={inviteUrl} aria-label="Invite link" onFocus={(e) => e.target.select()} />
+          <Button onClick={() => copy(inviteUrl)}>{status === "copied" ? "Copied" : "Copy"}</Button>
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-accent">{error}</p>}
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Sub-component: party management for a single campaign
@@ -97,6 +161,8 @@ function CampaignPartySection({ campaignId }: { campaignId: string }) {
           </div>
         </div>
       )}
+
+      <InvitePlayerSection campaignId={campaignId} />
 
       {members.length > 0 && (
         <div className="pt-2 border-t border-black/10 flex flex-wrap gap-2">

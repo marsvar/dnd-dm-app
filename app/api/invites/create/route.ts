@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
     // Best-effort cleanup only.
   }
 
-  const inviteUrl = new URL("/api/invites/accept", req.nextUrl.origin);
+  const inviteUrl = new URL("/player/welcome", req.nextUrl.origin);
   inviteUrl.searchParams.set("token", token);
 
   return NextResponse.json({

@@ -96,6 +96,11 @@ export async function proxy(request: NextRequest) {
 
   // Redirect unauthenticated users on protected routes to /login.
   if (!user && !isPublicRoute(pathname)) {
+    // A fetch would follow the redirect and read the login page as a success.
+    const isFetch = !request.headers.get("accept")?.includes("text/html");
+    if (isFetch && (pathname.startsWith("/api/") || isInviteExchange)) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     return NextResponse.redirect(loginUrl);
