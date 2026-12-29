@@ -12,3 +12,7 @@ test("hides pill in combat itself, on player pages and outside a campaign", () =
     assert.equal(shows(path, true), false, path);
   }
 });
+
+test("hides pill on the overview, which has its own button", () => {
+  assert.equal(shows("/", true), false);
+});

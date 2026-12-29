@@ -9,7 +9,7 @@ import { parseChallenge } from "../lib/engine/selectors";
 import type { Monster } from "../lib/models/types";
 
 // ---------------------------------------------------------------------------
-// MonsterImageEditor — file upload + URL fallback, matching PcCard ImageUploader
+// MonsterImageEditor — file upload + URL fallback, matching PcDetails ImageUploader
 // ---------------------------------------------------------------------------
 function MonsterImageEditor({
   monster,
