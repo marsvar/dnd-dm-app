@@ -38,3 +38,14 @@ export function getInitiativeMod(
   if (!source) return 0;
   return getDexMod(source.abilities.dex);
 }
+
+/**
+ * True when a participant no longer takes turns. A PC at 0 HP is dying, not defeated:
+ * they keep their place in the initiative and roll death saves on their turn.
+ */
+export function isDefeated(participant: EncounterParticipant): boolean {
+  if (participant.currentHp === null || participant.currentHp === undefined) return false;
+  if (participant.currentHp > 0) return false;
+  if (participant.kind !== "pc") return true;
+  return (participant.deathSaves?.failures ?? 0) >= 3;
+}

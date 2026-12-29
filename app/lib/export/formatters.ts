@@ -155,6 +155,9 @@ export function encounterToMarkdown(
       case "PARTICIPANT_REMOVED":
         text = `${getName(e.participantId)} removed`;
         break;
+      case "PARTICIPANT_UPDATED":
+        text = `${getName(e.participantId)} edited`;
+        break;
       case "DAMAGE_APPLIED":
         text = `${getName(e.participantId)} took ${e.amount} damage`;
         break;

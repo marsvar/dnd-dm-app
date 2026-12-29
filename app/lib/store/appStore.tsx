@@ -8,7 +8,6 @@ import type {
   AppState,
   Campaign,
   Encounter,
-  EncounterBaseline,
   EncounterParticipant,
   LogEntry,
   Monster,
@@ -26,7 +25,11 @@ import {
   DEFAULT_WEAPONS,
 } from "../engine/pcEngine";
 import type { EncounterEvent, EncounterEventInput } from "../engine/encounterEvents";
-import { applyEncounterEvent } from "../engine/applyEncounterEvent";
+import {
+  editEncounterDetails,
+  editEncounterParticipants,
+  rebuildEncounterFromEvents,
+} from "../engine/encounterEdits";
 import { canStartCombat, deleteCampaignFromState } from "../engine/campaignReducers";
 import { buildPlayerViewSnapshot } from "../engine/playerViewProjection";
 import { assignCloudIds, getEncounterBaseline, type Ledger } from "./cloudRows";
@@ -105,7 +108,7 @@ type AppStore = {
   updateEncounterParticipant: (
     encounterId: string,
     participantId: string,
-    updates: Partial<EncounterParticipant>
+    changes: Extract<EncounterEvent, { t: "PARTICIPANT_UPDATED" }>["changes"]
   ) => void;
   removeEncounterParticipant: (encounterId: string, participantId: string) => void;
   setEncounterRound: (encounterId: string, round: number) => void;
@@ -158,21 +161,6 @@ const normalizeParticipant = (
   visual: normalizeVisual(participant.visual),
   deathSaves: participant.deathSaves ?? null,
 });
-
-const rebuildEncounterFromEvents = (
-  baseline: EncounterBaseline,
-  eventLog: EncounterEvent[]
-): Encounter => {
-  const projected = eventLog.reduce(applyEncounterEvent, {
-    ...baseline,
-    eventLog: [],
-  });
-  return {
-    ...projected,
-    eventLog,
-    eventLogBase: baseline,
-  };
-};
 
 /** Fills in fields that older saves and cloud rows may lack. */
 const normalizeState = (parsed: AppState): AppState => {
@@ -599,11 +587,23 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
         ...prev,
         encounters: prev.encounters.map((encounter) =>
           encounter.id === id && !encounter.isRunning
-            ? {
-                ...encounter,
-                name: updates.name ?? encounter.name,
-                location: updates.location !== undefined ? updates.location : encounter.location,
-              }
+            ? editEncounterDetails(encounter, updates)
+            : encounter
+        ),
+      }));
+    },
+    []
+  );
+
+  /** Builder edits. A running combat is changed through dispatchEncounterEvent only. */
+  const editStoppedEncounter = useCallback(
+    (encounterId: string, input: Parameters<typeof editEncounterParticipants>[2]) => {
+      const meta = { id: createId(), at: new Date().toISOString() };
+      setState((prev) => ({
+        ...prev,
+        encounters: prev.encounters.map((encounter) =>
+          encounter.id === encounterId && !encounter.isRunning
+            ? editEncounterParticipants(encounter, getEncounterBaseline(encounter), input, meta)
             : encounter
         ),
       }));
@@ -613,126 +613,31 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
 
   const addEncounterParticipant = useCallback(
     (encounterId: string, participant: Omit<EncounterParticipant, "id">) => {
-      setState((prev) => ({
-        ...prev,
-        encounters: prev.encounters.map((encounter) =>
-          encounter.id === encounterId
-            ? {
-                ...encounter,
-                ...(encounter.isRunning
-                  ? {}
-                  : {
-                participants: [
-                  ...encounter.participants,
-                  { ...participant, id: createId(), visual: normalizeVisual(participant.visual) },
-                ],
-                  }),
-              }
-            : encounter
-        ),
-      }));
+      editStoppedEncounter(encounterId, {
+        t: "PARTICIPANT_ADDED",
+        participant: { ...participant, visual: normalizeVisual(participant.visual) },
+      });
     },
-    []
+    [editStoppedEncounter]
   );
 
   const updateEncounterParticipant = useCallback(
-    (encounterId: string, participantId: string, updates: Partial<EncounterParticipant>) => {
-      setState((prev) => ({
-        ...prev,
-        encounters: prev.encounters.map((encounter) =>
-          encounter.id === encounterId
-            ? {
-                ...encounter,
-                ...(encounter.isRunning
-                  ? {}
-                  : {
-                participants: encounter.participants.map((participant) =>
-                  participant.id === participantId
-                    ? (() => {
-                        const nextMaxHp =
-                          updates.maxHp !== undefined ? updates.maxHp : participant.maxHp;
-                        let nextCurrentHp =
-                          updates.currentHp !== undefined
-                            ? updates.currentHp
-                            : participant.currentHp;
-                        if (nextCurrentHp !== null && nextCurrentHp !== undefined) {
-                          const floor = 0;
-                          if (nextMaxHp !== null && nextMaxHp !== undefined) {
-                            nextCurrentHp = Math.min(nextMaxHp, Math.max(floor, nextCurrentHp));
-                          } else {
-                            nextCurrentHp = Math.max(floor, nextCurrentHp);
-                          }
-                        }
-                        return {
-                          ...participant,
-                          ...updates,
-                          maxHp: nextMaxHp ?? participant.maxHp,
-                          currentHp:
-                            updates.currentHp === undefined
-                              ? participant.currentHp
-                              : nextCurrentHp,
-                        };
-                      })()
-                    : participant
-                ),
-                  }),
-              }
-            : encounter
-        ),
-      }));
+    (
+      encounterId: string,
+      participantId: string,
+      changes: Extract<EncounterEvent, { t: "PARTICIPANT_UPDATED" }>["changes"]
+    ) => {
+      editStoppedEncounter(encounterId, { t: "PARTICIPANT_UPDATED", participantId, changes });
     },
-    []
+    [editStoppedEncounter]
   );
 
-  const removeEncounterParticipant = useCallback(
-    (encounterId: string, participantId: string) => {
-      const fullEvent: EncounterEvent = {
-        id: createId(),
-        at: new Date().toISOString(),
-        t: "PARTICIPANT_REMOVED",
-        participantId,
-      };
-      setState((prev) => ({
-        ...prev,
-        encounters: prev.encounters.map((encounter) =>
-          encounter.id === encounterId
-            ? {
-                ...encounter,
-                ...(encounter.isRunning
-                  ? (() => {
-                      const baseline = getEncounterBaseline(encounter);
-                      const eventLog = [...encounter.eventLog, fullEvent];
-                      return rebuildEncounterFromEvents(baseline, eventLog);
-                    })()
-                  : {
-                participants: encounter.participants.filter(
-                  (participant) => participant.id !== participantId
-                ),
-                activeParticipantId:
-                  encounter.activeParticipantId === participantId
-                    ? null
-                    : encounter.activeParticipantId,
-                  }),
-              }
-            : encounter
-        ),
-      }));
+  const setEncounterRound = useCallback(
+    (encounterId: string, round: number) => {
+      editStoppedEncounter(encounterId, { t: "ROUND_SET", value: round });
     },
-    []
+    [editStoppedEncounter]
   );
-
-  const setEncounterRound = useCallback((encounterId: string, round: number) => {
-    setState((prev) => ({
-      ...prev,
-      encounters: prev.encounters.map((encounter) =>
-        encounter.id === encounterId
-          ? encounter.isRunning
-            ? encounter
-            : { ...encounter, round }
-          : encounter
-      ),
-    }));
-  }, []);
 
   const dispatchEncounterEvent = useCallback(
     (encounterId: string, event: EncounterEventInput) => {
@@ -795,6 +700,21 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
           );
         }
 
+        // Healing from 0 HP ends the death saves in the encounter, so clear them here too.
+        if (fullEvent.t === "HEAL_APPLIED") {
+          const find = (encounters: Encounter[]) =>
+            encounters
+              .find((e) => e.id === encounterId)
+              ?.participants.find((p) => p.id === fullEvent.participantId);
+          const before = find(prev.encounters);
+          const after = find(updatedEncounters);
+          if (before?.kind === "pc" && before.deathSaves && !after?.deathSaves) {
+            updatedPcs = prev.pcs.map((pc) =>
+              pc.id === before.refId ? { ...pc, deathSaves: { ...DEFAULT_DEATH_SAVES } } : pc
+            );
+          }
+        }
+
         // HP writeback on encounter completion: sync currentHp / tempHp back to Pc.
         if (fullEvent.t === "ENCOUNTER_COMPLETED") {
           const completedEncounter = updatedEncounters.find((e) => e.id === encounterId);
@@ -847,6 +767,26 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
           log: [...prev.log, autoEntry],
         };
       });
+    },
+    []
+  );
+
+  const removeEncounterParticipant = useCallback(
+    (encounterId: string, participantId: string) => {
+      const meta = { id: createId(), at: new Date().toISOString() };
+      setState((prev) => ({
+        ...prev,
+        encounters: prev.encounters.map((encounter) =>
+          encounter.id === encounterId
+            ? editEncounterParticipants(
+                encounter,
+                getEncounterBaseline(encounter),
+                { t: "PARTICIPANT_REMOVED", participantId },
+                meta
+              )
+            : encounter
+        ),
+      }));
     },
     []
   );
