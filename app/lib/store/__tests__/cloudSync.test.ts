@@ -396,6 +396,25 @@ describe("cloud sync", () => {
     assert.equal((db.rows("pcs")[0].data as Pc).currentHp, 1);
   });
 
+  it("clears the DM's data from a player's browser when the player may no longer read it", async () => {
+    await browser(1, party).open();
+    db.rows("pc_assignments")[0].user_id = PLAYER;
+    const player = browser(3);
+    await player.open(PLAYER);
+    assert.equal(player.state.notes.length, 1);
+
+    // What row level security leaves for a player.
+    for (const table of ["notes", "encounters", "log_entries"]) db.tables[table] = [];
+    db.writes = [];
+    await player.open(PLAYER);
+    assert.deepEqual(
+      [player.state.notes, player.state.encounters, player.state.log].map((l) => l.length),
+      [0, 0, 0]
+    );
+    assert.deepEqual(player.state.pcs.map((p) => p.name), ["Zoe"]);
+    assert.deepEqual(db.writes, []);
+  });
+
   it("does not hand one user's data to the next user of the browser", async () => {
     const a = browser(1, party);
     await a.open();

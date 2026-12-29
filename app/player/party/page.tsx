@@ -45,17 +45,17 @@ export default function PlayerPartyPage() {
       return {
         id: pc.pc_id,
         name: pc.name,
-        className: local?.className ?? pc.class_name,
-        level: local?.level ?? pc.level,
+        className: pc.class_name,
+        level: pc.level,
         currentHp: pc.current_hp,
         maxHp: pc.max_hp,
         tempHp: pc.temp_hp,
         conditions: pc.conditions ?? [],
-        visual: local?.visual,
-        playerName: local?.playerName,
-        race: local?.race,
-        ac: local?.ac ?? 0,
-        inspiration: local?.inspiration ?? false,
+        visual: pc.visual ?? local?.visual,
+        playerName: pc.player_name ?? local?.playerName,
+        race: pc.race ?? local?.race,
+        ac: pc.ac ?? local?.ac ?? 0,
+        inspiration: pc.inspiration ?? local?.inspiration ?? false,
       };
     });
   }, [snapshot, pcsById, state.pcs]);

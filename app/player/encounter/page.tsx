@@ -7,11 +7,13 @@
  *  - Round + active turn banner
  *  - Initiative order with HP masked for non-PC participants
  *    (monsters/NPCs show a colour-coded Pill instead of numbers)
- *  - Player's own combatant card (HP, conditions, notes — read-only during live combat)
+ *  - Player's own combatant card (HP, conditions — read-only during live combat)
  *  - WeaponRollPanel: click-to-roll attack + damage for weapons on the Pc sheet
  *  - DeathSavePanel: interactive circles when currentHp ≤ 0
  *
- * Enemy HP masking is a presentational filter only — no event types were changed.
+ * Players cannot read the encounter itself. They get the snapshot in
+ * campaign_player_view, where enemy HP is already masked. The local encounter is
+ * only there when the DM opens this page on their own device.
  */
 
 import { useMemo, useState } from "react";
@@ -19,6 +21,7 @@ import { useAppStore } from "../../lib/store/appStore";
 import { usePlayerSession } from "../../lib/store/usePlayerSession";
 import { useCampaignPlayerView } from "../../lib/player/useCampaignPlayerView";
 import { cueClass } from "../../lib/player/playerCue";
+import { useRecordRoll, type PlayerRoll } from "../../lib/player/useRecordRoll";
 import { PlayerShell } from "../../components/PlayerShell";
 import { Button, Card, HpBar, ConditionChip, Input, Pill, cn } from "../../components/ui";
 import { ParticipantAvatar } from "../../components/ParticipantAvatar";
@@ -66,13 +69,12 @@ type ParticipantView = {
   hpTier?: "Healthy" | "Bloodied" | "Critical" | "Down" | "Unknown";
   refId?: string;
   visual?: ParticipantVisual;
-  notes?: string;
   deathSaves: DeathSaves | null;
 };
 
 export default function PlayerEncounterPage() {
   const { selectedPcId, campaignId } = usePlayerSession();
-  const { state, dispatchEncounterEvent } = useAppStore();
+  const { state, dispatchEncounterEvent, updatePc } = useAppStore();
   const { payload: snapshot, status, cues } = useCampaignPlayerView(campaignId);
   const encounters = state.encounters;
 
@@ -104,7 +106,6 @@ export default function PlayerEncounterPage() {
     </Card>
   ) : null;
 
-  const encounterId = snapshotEncounter?.id ?? localEncounter?.id ?? null;
   const encounterRound = snapshotEncounter?.round ?? localEncounter?.round ?? 1;
   const activeParticipantId =
     snapshotEncounter?.active_participant_id ?? localEncounter?.activeParticipantId ?? null;
@@ -127,8 +128,7 @@ export default function PlayerEncounterPage() {
             tempHp: p.temp_hp ?? null,
             conditions: p.conditions ?? [],
             refId: p.pc_id ?? local?.refId,
-            visual: local?.visual,
-            notes: local?.notes,
+            visual: p.visual ?? local?.visual,
             deathSaves: local?.deathSaves ?? null,
           };
         }
@@ -142,7 +142,7 @@ export default function PlayerEncounterPage() {
           tempHp: null,
           conditions: [],
           hpTier: p.hp_tier,
-          visual: local?.visual,
+          visual: p.visual ?? local?.visual,
           deathSaves: null,
         };
       });
@@ -158,7 +158,6 @@ export default function PlayerEncounterPage() {
       conditions: p.conditions ?? [],
       refId: p.refId,
       visual: p.visual,
-      notes: p.notes,
       deathSaves: p.deathSaves ?? null,
     }));
   }, [hasSnapshot, snapshot, localEncounter]);
@@ -177,6 +176,7 @@ export default function PlayerEncounterPage() {
     () => state.pcs.find((p) => p.id === selectedPcId) ?? null,
     [state.pcs, selectedPcId]
   );
+  const recordRoll = useRecordRoll(myPc, localEncounter?.id ?? null, campaignId);
 
   // Sorted initiative order
   const sorted = useMemo(() => {
@@ -305,19 +305,20 @@ export default function PlayerEncounterPage() {
             </div>
           )}
 
-          {myParticipant.notes && (
-            <p className="mt-2 text-xs text-muted">{myParticipant.notes}</p>
-          )}
-
           {/* Death save tracker — visible when at 0 HP */}
           {atZeroHp && (
             <DeathSavePanel
               deathSaves={
-                myParticipant.deathSaves ?? { successes: 0, failures: 0, stable: false }
+                myParticipant.deathSaves ??
+                myPc?.deathSaves ?? { successes: 0, failures: 0, stable: false }
               }
               onSave={(ds) => {
-                if (!selectedPcId || !encounterId) return;
-                dispatchEncounterEvent(encounterId, {
+                if (!selectedPcId) return;
+                if (!localEncounter) {
+                  updatePc(selectedPcId, { deathSaves: ds });
+                  return;
+                }
+                dispatchEncounterEvent(localEncounter.id, {
                   t: "DEATH_SAVES_SET",
                   participantId: myParticipant.id,
                   pcId: selectedPcId,
@@ -332,10 +333,8 @@ export default function PlayerEncounterPage() {
             <WeaponRollPanel
               weapons={myPc.weapons}
               onRoll={(atkRolls, atkTotal, dmgRolls, dmgTotal, weapon) => {
-                if (!encounterId) return;
                 // Attack roll
-                dispatchEncounterEvent(encounterId, {
-                  t: "ROLL_RECORDED",
+                recordRoll({
                   mode: "digital",
                   context: `${weapon.name} attack`,
                   formula: `1d20+${weapon.attackBonus}`,
@@ -347,8 +346,7 @@ export default function PlayerEncounterPage() {
                   weapon.damageBonus !== 0
                     ? `${weapon.damageDice}${weapon.damageBonus > 0 ? "+" : ""}${weapon.damageBonus}`
                     : weapon.damageDice;
-                dispatchEncounterEvent(encounterId, {
-                  t: "ROLL_RECORDED",
+                recordRoll({
                   mode: "digital",
                   context: `${weapon.name} damage`,
                   formula: dmgFormula,
@@ -383,13 +381,7 @@ export default function PlayerEncounterPage() {
       </ul>
 
       {/* Player roll section */}
-      {selectedPcId && encounterId && (
-        <RollSection
-          encounterId={encounterId}
-          actorId={selectedPcId}
-          onDispatch={dispatchEncounterEvent}
-        />
-      )}
+      {myPc && <RollSection onRecord={recordRoll} />}
     </PlayerShell>
   );
 }
@@ -712,15 +704,7 @@ function InitiativeRow({
 // ---------------------------------------------------------------------------
 // Roll section — player records a roll into the encounter event log
 // ---------------------------------------------------------------------------
-function RollSection({
-  encounterId,
-  actorId,
-  onDispatch,
-}: {
-  encounterId: string;
-  actorId: string;
-  onDispatch: (encounterId: string, event: { t: "ROLL_RECORDED"; actorId?: string; mode: "digital" | "manual"; context: string; formula: string; rawRolls: number[]; total: number }) => void;
-}) {
+function RollSection({ onRecord }: { onRecord: (roll: PlayerRoll) => void }) {
   const [context, setContext] = useState("");
   const [mode, setMode] = useState<"digital" | "manual">("digital");
   const [manualValue, setManualValue] = useState("");
@@ -734,9 +718,7 @@ function RollSection({
   }
 
   function confirmRoll(total: number, rawMode: "digital" | "manual") {
-    onDispatch(encounterId, {
-      t: "ROLL_RECORDED",
-      actorId,
+    onRecord({
       mode: rawMode,
       context: context.trim() || "Roll",
       formula: "1d20",

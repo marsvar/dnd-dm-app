@@ -138,8 +138,8 @@ exception when others then
 end$$;
 
 insert into test_results
-select 'planned_hidden',
-  (select count(*) from public.encounters where campaign_id = current_setting('tests.campaign_id')::uuid) = 1;
+select 'player_cannot_read_encounters',
+  (select count(*) from public.encounters where campaign_id = current_setting('tests.campaign_id')::uuid) = 0;
 
 update public.campaign_members
 set role = 'dm'

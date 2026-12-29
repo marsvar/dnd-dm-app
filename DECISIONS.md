@@ -129,3 +129,15 @@ Decisions made about this project. Record a new entry whenever a significant arc
 **Alternatives considered:** `updated_at` on every entity (rejected: does not cover deletes, and depends on device clocks); a sync library (rejected: large dependency for eight tables).
 
 **Consequences:** If two devices edit the same item, the one that saves last wins for that item. Bundled sample PCs become real PCs in a new account, and untouched samples are dropped from accounts that already have data.
+
+---
+
+## Players read a snapshot, not the DM's data
+
+**Date:** 2026-12-29
+
+**Decision:** Row level security gives a player the campaign, their own characters and `campaign_player_view`. Notes, log, encounters, encounter events and other characters are for DMs only. A party character nobody plays yet is listed by `list_open_characters()` without its sheet, and `claim_character()` checks the PIN in the database and assigns the character to the player.
+
+**Reasoning:** Players could read everything in the campaign, including DM notes, exact monster HP and every PIN, because the player pages filtered it in the browser. A filter in the browser protects nothing.
+
+**Consequences:** Whatever a player page needs about others must be added to the snapshot. A character opened with a PIN now belongs to that account, so its changes are saved. The DM can free it by taking it out of the party and adding it back.
