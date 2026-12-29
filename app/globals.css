@@ -54,6 +54,12 @@
   /* Text on an accent background */
   --on-accent: #ffffff;
 
+  /* Dice */
+  --die-face: var(--accent);
+  --die-shade: #000000;
+  --die-edge: color-mix(in srgb, var(--accent) 55%, #ffffff);
+  --die-number: var(--on-accent);
+
   /* Damage and heal buttons */
   --btn-damage-bg: #a52a2a;
   --btn-damage-fg: #ffffff;

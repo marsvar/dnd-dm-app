@@ -8,7 +8,7 @@
  *  - Initiative order with HP masked for non-PC participants
  *    (monsters/NPCs show a colour-coded Pill instead of numbers)
  *  - Player's own combatant card (HP, conditions — read-only during live combat)
- *  - WeaponRollPanel: click-to-roll attack + damage for weapons on the Pc sheet
+ *  - AttackRoller: attack + damage for weapons on the Pc sheet, by app or own dice
  *  - DeathSavePanel: interactive circles when currentHp ≤ 0
  *
  * Players cannot read the encounter itself. They get the snapshot in
@@ -22,24 +22,15 @@ import { usePlayerSession } from "../../lib/store/usePlayerSession";
 import { useCampaignPlayerView } from "../../lib/player/useCampaignPlayerView";
 import { cueClass } from "../../lib/player/playerCue";
 import { useRecordRoll, type PlayerRoll } from "../../lib/player/useRecordRoll";
+import { useSendAttack } from "../../lib/player/useSendAttack";
 import { PlayerShell } from "../../components/PlayerShell";
 import { Button, Card, HpBar, ConditionChip, Input, Pill, cn } from "../../components/ui";
 import { ParticipantAvatar } from "../../components/ParticipantAvatar";
-import type { DeathSaves, ParticipantVisual, Weapon } from "../../lib/models/types";
-import { formatMod, getWeaponDiceFormula } from "../../lib/engine/pcEngine";
+import type { DeathSaves, ParticipantVisual } from "../../lib/models/types";
+import { attackFromWeapon, rollsOf } from "../../lib/engine/attacks";
+import { AttackRoller } from "../../components/AttackRoller";
+import { DiceRoll } from "../../components/DiceRoll";
 import { Dices, Shield, Swords } from "lucide-react";
-
-// ------------------------------------------------------------------
-// Dice helpers
-// ------------------------------------------------------------------
-
-function rollDice(formula: string): number[] {
-  const m = formula.match(/^(\d+)d(\d+)$/i);
-  if (!m) return [0];
-  const count = Number(m[1]);
-  const sides = Number(m[2]);
-  return Array.from({ length: count }, () => Math.floor(Math.random() * sides) + 1);
-}
 
 // ------------------------------------------------------------------
 // HP masking helper — returns a tone + label for enemy/NPC combatants
@@ -178,6 +169,10 @@ export default function PlayerEncounterPage() {
   );
   const recordRoll = useRecordRoll(myPc, localEncounter?.id ?? null, campaignId);
 
+  const sendAttack = useSendAttack({
+    campaignId, pcId: selectedPcId, encounterId: snapshotEncounter?.id ?? null,
+  });
+
   // Sorted initiative order
   const sorted = useMemo(() => {
     if (participantViews.length === 0) return [];
@@ -227,6 +222,15 @@ export default function PlayerEncounterPage() {
 
   const isMyTurn =
     activeParticipantId !== null && myParticipant?.id === activeParticipantId;
+
+  // Enemies first. Only what the initiative list already shows, so never AC or enemy HP.
+  const targets = sorted
+    .filter((p) => p.id !== myParticipant?.id)
+    .sort((a, b) => Number(b.kind === "monster") - Number(a.kind === "monster"))
+    .map((p) => {
+      const state = p.hpTier ?? hpTier(p.currentHp, p.maxHp).label;
+      return { id: p.id, name: p.name, ac: null, detail: p.kind === "monster" ? state : "", isDown: p.kind !== "pc" && state === "Down" };
+    });
 
   const atZeroHp = myParticipant !== null && (myParticipant.currentHp ?? 1) <= 0;
 
@@ -330,31 +334,32 @@ export default function PlayerEncounterPage() {
 
           {/* Weapon roll panel — only shown when PC has weapons */}
           {myPc && myPc.weapons.length > 0 && (
-            <WeaponRollPanel
-              weapons={myPc.weapons}
-              onRoll={(atkRolls, atkTotal, dmgRolls, dmgTotal, weapon) => {
-                // Attack roll
-                recordRoll({
-                  mode: "digital",
-                  context: `${weapon.name} attack`,
-                  formula: `1d20+${weapon.attackBonus}`,
-                  rawRolls: atkRolls,
-                  total: atkTotal,
-                });
-                // Damage roll
-                const dmgFormula =
-                  weapon.damageBonus !== 0
-                    ? `${weapon.damageDice}${weapon.damageBonus > 0 ? "+" : ""}${weapon.damageBonus}`
-                    : weapon.damageDice;
-                recordRoll({
-                  mode: "digital",
-                  context: `${weapon.name} damage`,
-                  formula: dmgFormula,
-                  rawRolls: dmgRolls,
-                  total: dmgTotal,
-                });
-              }}
-            />
+            <div className="mt-3 border-t border-black/10 pt-3">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-muted">
+                <Swords size={12} className="mr-1 inline" />
+                Weapons
+              </p>
+              <AttackRoller
+                attacks={myPc.weapons.map(attackFromWeapon)}
+                targets={targets}
+                saveLabel={localEncounter ? "Save roll" : "Send to DM"}
+                onAttack={(result) => {
+                  rollsOf(result).forEach(recordRoll);
+                  // The DM's own device already has the encounter.
+                  if (!localEncounter) void sendAttack.send(result);
+                }}
+              />
+              <div role="status" className="mt-2 min-h-6 text-sm text-muted">
+                {sendAttack.status === "sending" && "Sending to your DM…"}
+                {sendAttack.status === "sent" && "Sent to your DM."}
+                {sendAttack.status === "failed" && (
+                  <span className="flex items-center gap-2 font-semibold text-hp-low">
+                    Your DM did not get the attack.
+                    <Button variant="outline" className="min-h-11" onClick={sendAttack.retry}>Send again</Button>
+                  </span>
+                )}
+              </div>
+            </div>
           )}
         </Card>
       )}
@@ -470,122 +475,6 @@ function DeathSavePanel({
             ))}
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Weapon roll panel
-// ---------------------------------------------------------------------------
-type LastRoll = {
-  weaponId: string;
-  atkRolls: number[];
-  atkTotal: number;
-  dmgRolls: number[];
-  dmgTotal: number;
-};
-
-function WeaponRollPanel({
-  weapons,
-  onRoll,
-}: {
-  weapons: Weapon[];
-  onRoll: (
-    atkRolls: number[],
-    atkTotal: number,
-    dmgRolls: number[],
-    dmgTotal: number,
-    weapon: Weapon
-  ) => void;
-}) {
-  const [lastRoll, setLastRoll] = useState<LastRoll | null>(null);
-
-  const handleRoll = (weapon: Weapon) => {
-    const d20 = rollDice("1d20")[0];
-    const atkTotal = d20 + weapon.attackBonus;
-    const dmgRolls = rollDice(weapon.damageDice);
-    const dmgTotal = dmgRolls.reduce((a, b) => a + b, 0) + weapon.damageBonus;
-
-    setLastRoll({ weaponId: weapon.id, atkRolls: [d20], atkTotal, dmgRolls, dmgTotal });
-    onRoll([d20], atkTotal, dmgRolls, dmgTotal, weapon);
-  };
-
-  return (
-    <div className="mt-3 border-t border-black/10 pt-3">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-muted">
-        <Swords size={12} className="mr-1 inline" />
-        Weapons
-      </p>
-      <div className="flex flex-col gap-2">
-        {weapons.map((weapon) => {
-          const isLast = lastRoll?.weaponId === weapon.id;
-          const atkMod = formatMod(weapon.attackBonus);
-          const dmgFormula = getWeaponDiceFormula(weapon);
-
-          return (
-            <div
-              key={weapon.id}
-              className="rounded-xl border border-black/10 bg-surface p-2"
-            >
-              {/* Row: name · badges · roll button */}
-              <div className="flex items-center gap-2">
-                <span className="flex-1 truncate text-sm font-semibold text-foreground">
-                  {weapon.name}
-                </span>
-                <span className="rounded bg-surface-strong px-1.5 py-0.5 text-xs font-mono text-muted">
-                  {atkMod} hit
-                </span>
-                <span className="rounded bg-surface-strong px-1.5 py-0.5 text-xs font-mono text-muted">
-                  {dmgFormula}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleRoll(weapon)}
-                  className="shrink-0 rounded-lg bg-accent px-3 py-1 text-xs font-semibold text-surface transition hover:opacity-90 active:scale-95"
-                >
-                  Roll
-                </button>
-              </div>
-
-              {/* Last roll result */}
-              {isLast && lastRoll && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-lg bg-accent/10 px-2 py-1 text-xs">
-                  <span className="font-semibold text-accent">
-                    Hit: {lastRoll.atkTotal}
-                  </span>
-                  <span className="text-muted">
-                    (d20={lastRoll.atkRolls[0]}
-                    {weapon.attackBonus !== 0
-                      ? (weapon.attackBonus > 0 ? `+${weapon.attackBonus}` : `${weapon.attackBonus}`)
-                      : ""})
-                  </span>
-                  <span className="text-muted">·</span>
-                  <span className="font-semibold text-foreground">
-                    Dmg: {lastRoll.dmgTotal}
-                  </span>
-                  <span className="text-muted">
-                    ({lastRoll.dmgRolls.join("+")}
-                    {weapon.damageBonus !== 0
-                      ? weapon.damageBonus > 0
-                        ? `+${weapon.damageBonus}`
-                        : `${weapon.damageBonus}`
-                      : ""}
-                    )
-                  </span>
-                </div>
-              )}
-
-              {/* Physical dice reference */}
-              <p className="mt-1 text-[0.65rem] text-muted/70">
-                Physical: d20{weapon.attackBonus !== 0 ? formatMod(weapon.attackBonus) : ""} to hit
-                {" · "}
-                {dmgFormula}
-                {weapon.range ? ` · ${weapon.range}` : ""}
-              </p>
-            </div>
-          );
-        })}
       </div>
     </div>
   );
@@ -709,11 +598,13 @@ function RollSection({ onRecord }: { onRecord: (roll: PlayerRoll) => void }) {
   const [mode, setMode] = useState<"digital" | "manual">("digital");
   const [manualValue, setManualValue] = useState("");
   const [lastRoll, setLastRoll] = useState<number | null>(null);
+  const [rollCount, setRollCount] = useState(0);
   const [pendingConfirm, setPendingConfirm] = useState(false);
 
   function rollD20() {
     const result = Math.floor(Math.random() * 20) + 1;
     setLastRoll(result);
+    setRollCount((n) => n + 1);
     setPendingConfirm(true);
   }
 
@@ -778,14 +669,12 @@ function RollSection({ onRecord }: { onRecord: (roll: PlayerRoll) => void }) {
           <div className="space-y-2">
             {pendingConfirm && lastRoll !== null ? (
               <div className="flex items-center gap-3">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-accent bg-accent/10">
-                  <span className="font-mono text-2xl font-bold text-accent">{lastRoll}</span>
-                </div>
+                <DiceRoll key={rollCount} dice={[{ sides: 20, value: lastRoll }]} className="shrink-0" />
                 <div className="flex flex-1 gap-2">
                   <Button className="flex-1 text-xs" onClick={() => confirmRoll(lastRoll, "digital")}>
                     Record
                   </Button>
-                  <Button variant="ghost" className="text-xs" onClick={() => { setLastRoll(null); setPendingConfirm(false); }}>
+                  <Button variant="ghost" className="text-xs" onClick={rollD20}>
                     Reroll
                   </Button>
                 </div>
