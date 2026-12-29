@@ -44,6 +44,19 @@ export const activeAdminRole = (access: AccountAccess | null): AdminRole | null 
 export const needsDecision = (user: AccountAccess) =>
   user.status === "pending" || (user.status === "approved" && user.wants_dm && !user.is_dm);
 
+export const nameOfUser = (user: Pick<ManagedUser, "display_name" | "email">) =>
+  user.display_name ?? user.email ?? "Unknown user";
+
+/** Accounts an admin can bring into a campaign they lead: approved, not themselves, not in it already. */
+export const getUsersToAdd = (
+  users: ManagedUser[],
+  viewerId: string | null,
+  playerIds: string[]
+): ManagedUser[] =>
+  users
+    .filter((u) => u.status === "approved" && u.user_id !== viewerId && !playerIds.includes(u.user_id))
+    .sort((a, b) => nameOfUser(a).localeCompare(nameOfUser(b)));
+
 export type UserPermissions = {
   approve: boolean;
   giveDm: boolean;

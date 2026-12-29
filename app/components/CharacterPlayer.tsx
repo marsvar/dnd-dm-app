@@ -11,12 +11,15 @@ export function CharacterPlayer({
   pc,
   campaignId,
   players,
+  others,
   player,
   onAssign,
 }: {
   pc: Pc;
   campaignId: string;
   players: CampaignPlayer[] | null;
+  /** Accounts outside the campaign. Choosing one also adds them to it. */
+  others: CampaignPlayer[];
   player: CampaignPlayer | null;
   onAssign: (pcId: string, userId: string | null) => Promise<void>;
 }) {
@@ -60,6 +63,15 @@ export function CharacterPlayer({
             {p.display_name}
           </option>
         ))}
+        {others.length > 0 && (
+          <optgroup label="Not in this campaign yet">
+            {others.map((p) => (
+              <option key={p.user_id} value={p.user_id}>
+                {p.display_name}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </Select>
       {players && !player && (
         <InviteLink
@@ -68,6 +80,11 @@ export function CharacterPlayer({
           label="Invite player"
           className="px-3 py-1.5 text-xs"
         />
+      )}
+      {players?.length === 0 && others.length === 0 && (
+        <p className="basis-full text-xs text-muted">
+          No players in this campaign yet. Invite one with a link, and they show up here.
+        </p>
       )}
       {error && <p role="alert" className="basis-full text-sm text-accent">{error}</p>}
     </div>

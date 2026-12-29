@@ -46,7 +46,7 @@ function Party() {
   const campaignId = state.activeCampaignId;
   const party = getPartyPcs(state, campaignId);
   const unplaced = getUnplacedPcs(state);
-  const { players, playerOf, assign, error: playersError } = useCampaignPlayers(campaignId);
+  const { players, others, playerOf, assign, error: playersError } = useCampaignPlayers(campaignId);
   const partyPlayerIds = new Set(party.map((pc) => playerOf(pc.id)?.user_id));
   const waiting = players?.filter((p) => !partyPlayerIds.has(p.user_id)) ?? [];
   const [mounted, setMounted] = useState(false);
@@ -291,6 +291,7 @@ function Party() {
                       pc={selected}
                       campaignId={campaignId}
                       players={players}
+                      others={others}
                       player={playerOf(selected.id)}
                       onAssign={assign}
                     />

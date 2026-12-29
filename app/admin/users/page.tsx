@@ -7,6 +7,7 @@ import { Button, Card, Input, PageShell, Pill, SectionTitle, Select } from "../.
 import {
   activeAdminRole,
   getUserPermissions,
+  nameOfUser,
   needsDecision,
   type AccessChange,
   type AdminRole,
@@ -18,7 +19,6 @@ import { createSupabaseClient } from "../../lib/supabase/client";
 const ADMIN_LABELS: Record<AdminRole, string> = { admin: "Admin", site_admin: "Site admin" };
 
 const formatDate = (value: string) => new Date(value).toLocaleDateString();
-const nameOf = (user: ManagedUser) => user.display_name ?? user.email ?? "Unknown user";
 
 function UserRow({
   user,
@@ -34,7 +34,7 @@ function UserRow({
   onChange: (user: ManagedUser, change: AccessChange) => void;
 }) {
   const can = getUserPermissions(viewerRole, viewerId, user);
-  const name = nameOf(user);
+  const name = nameOfUser(user);
 
   const action = (
     label: string,
@@ -165,8 +165,8 @@ export default function UsersPage() {
     if (failure) {
       setError(
         failure.code === "42501"
-          ? `You are not allowed to make this change to ${nameOf(user)}.`
-          : `Could not change ${nameOf(user)}. Try again.`
+          ? `You are not allowed to make this change to ${nameOfUser(user)}.`
+          : `Could not change ${nameOfUser(user)}. Try again.`
       );
     }
     setBusyId(null);

@@ -42,7 +42,8 @@ insert into auth.users (id, email) values
   ('d0000000-0000-4000-8000-000000000002', 'd02@example.test'),
   ('a0000000-0000-4000-8000-000000000001', 'a01@example.test'),
   ('a0000000-0000-4000-8000-000000000002', 'a02@example.test'),
-  ('a0000000-0000-4000-8000-000000000003', 'a03@example.test');
+  ('a0000000-0000-4000-8000-000000000003', 'a03@example.test'),
+  ('a0000000-0000-4000-8000-000000000004', 'a04@example.test');
 update public.user_access set status = 'approved' where user_id in (select id from auth.users where email like '%@example.test');
 -- d1 leads c1. a1 and a2 play in it. d2 leads c2, and a1 is not in it.
 -- a3 has an invite and no membership yet.
@@ -69,9 +70,11 @@ declare
   other_dm text := 'd0000000-0000-4000-8000-000000000002';
   a1 text := 'a0000000-0000-4000-8000-000000000001';
   a2 text := 'a0000000-0000-4000-8000-000000000002';
+  a4 text := 'a0000000-0000-4000-8000-000000000004';
   c1 uuid := 'c0000000-0000-4000-8000-000000000001';
   b1 uuid := 'b0000000-0000-4000-8000-000000000001';
   b2 uuid := 'b0000000-0000-4000-8000-000000000002';
+  join_as_player text := 'insert into public.campaign_members (campaign_id, user_id, role) values (%L, %L, ''player'') on conflict (campaign_id, user_id) do nothing';
   steal text := 'insert into public.pc_assignments (pc_id, campaign_id, user_id) values (%L, %L, %L)';
 begin
   assert pg_temp.can_open(b1, a1) and pg_temp.can_open(b1, dm), 'start: player and DM';
@@ -120,6 +123,16 @@ begin
   assert (select count(*) from public.list_campaign_players('c0000000-0000-4000-8000-000000000002')) = 0, 'player in c2 lists players';
   perform pg_temp.act_as(a1);
   assert (select count(*) from public.list_campaign_players(c1)) = 0, 'player lists players';
+
+  -- A DM adds an account to their own campaign and hands it a character, without an invite.
+  perform pg_temp.act_as(other_dm);
+  assert pg_temp.refused(format(join_as_player, c1, a4)), 'another DM added a player';
+  perform pg_temp.act_as(a4);
+  assert pg_temp.refused(format(join_as_player, c1, a4)), 'an account added itself';
+  perform pg_temp.act_as(dm);
+  assert not pg_temp.refused(format(join_as_player, c1, a4)), 'dm: add a player';
+  assert not pg_temp.refused(format(steal, b1, c1, a4)), 'dm: give the added player a character';
+  assert pg_temp.can_open(b1, a4) and not pg_temp.can_open(b2, a4), 'added player: only their character';
 end$$;
 
 reset role;
