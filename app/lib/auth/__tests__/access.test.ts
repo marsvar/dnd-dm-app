@@ -4,6 +4,7 @@ import {
   NEW_ACCOUNT,
   activeAdminRole,
   getUserPermissions,
+  getUsersToAdd,
   needsDecision,
   type ManagedUser,
 } from "../access.ts";
@@ -51,4 +52,16 @@ test("new accounts and DM requests need a decision", () => {
   assert.equal(needsDecision(user({ wants_dm: true })), true);
   assert.equal(needsDecision(user()), false);
   assert.equal(needsDecision(user({ status: "blocked", wants_dm: true })), false);
+});
+
+test("an admin can add approved accounts that are not in the campaign yet", () => {
+  const users = [
+    user({ user_id: "me" }),
+    user({ user_id: "in", display_name: "Already in" }),
+    user({ user_id: "zoe", display_name: "Zoe", is_dm: true }),
+    user({ user_id: "mail", display_name: null, email: "bo@example.test" }),
+    user({ user_id: "new", status: "pending" }),
+    user({ user_id: "out", status: "blocked" }),
+  ];
+  assert.deepEqual(getUsersToAdd(users, "me", ["in"]).map((u) => u.user_id), ["mail", "zoe"]);
 });
