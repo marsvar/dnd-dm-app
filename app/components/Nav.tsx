@@ -1,8 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Menu, X, LogOut, Eye, Cloud, CloudOff, UserCog } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import {
+  BookOpen, Cloud, CloudOff, Eye, House, ListOrdered, LogOut, Menu, NotebookPen, ScrollText, Swords, UserCog,
+  Users, X, type LucideIcon,
+} from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { CampaignSwitcher } from "./CampaignSwitcher";
 import { cn } from "./ui";
@@ -15,19 +19,28 @@ import { activeAdminRole } from "../lib/auth/access";
 import { useAccess } from "../lib/auth/AccessProvider";
 import { createSupabaseClient } from "../lib/supabase/client";
 
-const primaryLinks = [
-  { href: "/encounters", label: "Encounters" },
-  { href: "/pcs", label: "Party" },
+const COMBAT = "/encounters/player";
+
+const dmLinks: { href: string; label: string; Icon: LucideIcon }[] = [
+  { href: "/", label: "Overview", Icon: House },
+  { href: COMBAT, label: "Combat", Icon: Swords },
+  { href: "/encounters", label: "Encounters", Icon: ListOrdered },
+  { href: "/pcs", label: "Party", Icon: Users },
+  { href: "/bestiary", label: "Bestiary", Icon: BookOpen },
+  { href: "/notes", label: "Notes", Icon: NotebookPen },
+  { href: "/log", label: "Log", Icon: ScrollText },
 ];
 
-const secondaryLinks = [
-  { href: "/bestiary", label: "Bestiary" },
-  { href: "/notes", label: "Notes" },
-  { href: "/log", label: "Log" },
-];
+const noChange = () => () => {};
+
+/** Puts a page's own controls in the bar on top. On narrow screens they replace the app name. */
+export function TopBarControls({ children }: { children: ReactNode }) {
+  const slot = useSyncExternalStore(noChange, () => document.getElementById("top-bar-controls"), () => null);
+  return slot && createPortal(children, slot);
+}
 
 const cloudBadgeClass =
-  "flex items-center gap-1 whitespace-nowrap text-[0.65rem] uppercase tracking-[0.15em]";
+  "flex items-center gap-1 whitespace-nowrap text-sm";
 
 /** Tells the DM whether the session would survive losing this device. */
 const CloudStatusBadge = ({ status, onRetry }: { status: CloudStatus; onRetry: () => void }) => {
@@ -41,7 +54,7 @@ const CloudStatusBadge = ({ status, onRetry }: { status: CloudStatus; onRetry: (
         className={cn(cloudBadgeClass, "font-semibold text-[var(--diff-hard)] hover:underline")}
       >
         <CloudOff size={13} aria-hidden />
-        Not saved, retry
+        <span>Not saved<span className="max-sm:sr-only">, retry</span></span>
       </button>
     );
   }
@@ -61,15 +74,18 @@ const CloudStatusBadge = ({ status, onRetry }: { status: CloudStatus; onRetry: (
   return (
     <span role="status" className={cn(cloudBadgeClass, busy ? "text-accent" : "text-muted")}>
       <Cloud size={13} aria-hidden className={busy ? "animate-pulse" : undefined} />
-      {status.kind === "loading" ? "Loading" : busy ? "Saving" : "Saved"}
+      <span className="max-sm:sr-only">{status.kind === "loading" ? "Loading" : busy ? "Saving" : "Saved"}</span>
     </span>
   );
 };
 
 const plainButtonClass =
-  "flex items-center gap-1.5 whitespace-nowrap rounded-full border border-black/10 px-3 py-1 text-sm font-medium text-muted transition-colors hover:border-accent hover:text-accent";
+  "flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:border-accent hover:text-accent";
 const menuItemClass =
-  "flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition-colors hover:bg-surface-strong hover:text-foreground";
+  "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-base transition-colors hover:bg-surface-strong hover:text-foreground";
+
+const railItemClass =
+  "flex w-full flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[0.8125rem] font-medium leading-tight transition-colors hover:bg-surface-strong hover:text-foreground";
 
 const WaitingCount = ({ count }: { count: number }) => (
   <span className="rounded-full bg-accent px-1.5 font-mono text-xs font-semibold text-[var(--on-accent)]">
@@ -88,7 +104,9 @@ export const Nav = () => {
   const pathname = usePathname();
   const mode = getRouteMode(pathname);
 
-  const isActivePath = (href: string) => pathname === href || pathname.startsWith(href + "/");
+  const isActivePath = (href: string) =>
+    pathname === href ||
+    (href !== "/" && href !== COMBAT && pathname !== COMBAT && pathname.startsWith(href + "/"));
 
   // Keep display name in sync with auth state changes.
   useEffect(() => {
@@ -132,175 +150,175 @@ export const Nav = () => {
     router.push("/login");
   };
 
-  return (
-    <header className="sticky top-0 z-10 border-b border-black/10 bg-surface/80 backdrop-blur">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-6 py-4 sm:px-8">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex items-center gap-3">
-            <Link
-              href={homeHref}
-              className="whitespace-nowrap text-xl font-semibold text-foreground"
-              style={{ fontFamily: "var(--font-display), serif", letterSpacing: "0.01em" }}
-            >
-              Vault of Encounters
-            </Link>
-            {!isClosed && (cloudStatus.kind !== "needs-campaign" || isDm) && (
-              <CloudStatusBadge status={cloudStatus} onRetry={retryCloudSync} />
-            )}
-          </div>
-          {signedIn && !isClosed && mode !== "public" && (
-            <div className="flex min-w-0">
-              <CampaignSwitcher current={current} roleLabel={roleLabel} />
-            </div>
-          )}
-        </div>
+  const usersLink = isAdmin && (
+    <Link
+      href="/admin/users"
+      aria-current={isActivePath("/admin/users") ? "page" : undefined}
+      className={cn(plainButtonClass, isActivePath("/admin/users") && "border-accent text-accent")}
+    >
+      <UserCog size={15} aria-hidden />
+      Users
+      {waiting > 0 && <WaitingCount count={waiting} />}
+    </Link>
+  );
 
-        {/* Desktop */}
-        {signedIn && (
-          <nav className="hidden items-center gap-2 text-sm lg:flex">
-            {isDm && (
-              <>
-                {primaryLinks.map((link) => (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    aria-current={isActivePath(link.href) ? "page" : undefined}
-                    className={cn(
-                      "rounded-full px-3.5 py-1.5 font-semibold transition-colors",
-                      isActivePath(link.href)
-                        ? "bg-accent/15 text-accent ring-1 ring-accent/25"
-                        : "bg-foreground/10 text-foreground hover:bg-foreground/15"
-                    )}
-                  >
-                    {link.label}
-                  </Link>
-                ))}
-                <span className="mx-1 h-5 w-px bg-black/10" aria-hidden />
-                {secondaryLinks.map((link) => (
-                  <Link
-                    key={link.href}
-                    href={link.href}
-                    aria-current={isActivePath(link.href) ? "page" : undefined}
-                    className={cn(
-                      "px-2 py-1 text-xs transition-colors hover:text-accent",
-                      isActivePath(link.href)
-                        ? "text-accent underline underline-offset-4 decoration-accent/50"
-                        : "text-muted"
-                    )}
-                  >
-                    {link.label}
-                  </Link>
-                ))}
-                <button type="button" onClick={openPlayerView} className={cn(plainButtonClass, "ml-1")}>
-                  <Eye size={13} aria-hidden />
-                  Player view
-                </button>
-              </>
-            )}
-            {isPreview && (
-              <Link href="/" className={plainButtonClass}>
-                Back to DM pages
-              </Link>
-            )}
+  return (
+    <>
+      {isDm && (
+        <nav
+          data-rail
+          aria-label="Main menu"
+          className="fixed inset-y-0 left-0 z-20 hidden w-[var(--rail-width)] flex-col gap-0.5 overflow-y-auto border-r border-line bg-surface p-1.5 lg:flex"
+        >
+          {dmLinks.map(({ href, label, Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              aria-current={isActivePath(href) ? "page" : undefined}
+              className={cn(railItemClass, isActivePath(href) ? "bg-accent-soft font-bold text-accent" : "text-muted")}
+            >
+              <Icon size={20} aria-hidden />
+              {label}
+            </Link>
+          ))}
+          <div className="mt-auto space-y-0.5 pt-2">
+            <button type="button" onClick={openPlayerView} className={cn(railItemClass, "text-muted")}>
+              <Eye size={20} aria-hidden />
+              Player view
+            </button>
             {isAdmin && (
-              <Link
-                href="/admin/users"
-                aria-current={isActivePath("/admin/users") ? "page" : undefined}
-                className={cn(plainButtonClass, isActivePath("/admin/users") && "border-accent text-accent")}
-              >
-                <UserCog size={13} aria-hidden />
-                Users
-                {waiting > 0 && <WaitingCount count={waiting} />}
+              <Link href="/admin/users" className={cn(railItemClass, "text-muted")}>
+                <UserCog size={20} aria-hidden />
+                <span className="flex items-center gap-1">
+                  Users
+                  {waiting > 0 && <WaitingCount count={waiting} />}
+                </span>
               </Link>
             )}
             <button
               type="button"
               onClick={handleSignOut}
+              title={`Signed in as ${displayName}`}
               aria-label={`Sign out ${displayName}`}
-              className={plainButtonClass}
+              className={cn(railItemClass, "text-muted")}
             >
-              <LogOut size={13} aria-hidden />
-              <span className="max-w-[10rem] truncate">{displayName}</span>
+              <LogOut size={20} aria-hidden />
+              Sign out
             </button>
-          </nav>
-        )}
-
-        {/* Mobile and tablet */}
-        {signedIn && (
-          <button
-            type="button"
-            aria-label={open ? "Close menu" : "Open menu"}
-            aria-expanded={open}
-            onClick={() => setOpen((v) => !v)}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-black/10 text-foreground transition-colors hover:border-accent hover:text-accent lg:hidden"
-          >
-            {open ? <X size={18} /> : <Menu size={18} />}
-          </button>
-        )}
-      </div>
-
-      {open && signedIn && (
-        <nav className="border-t border-black/10 bg-surface px-6 pb-4 pt-3 lg:hidden">
-          <ul className="flex flex-col gap-1">
-            {isDm &&
-              [...primaryLinks, ...secondaryLinks].map((link, index) => (
-                <li key={link.href}>
-                  <Link
-                    href={link.href}
-                    onClick={() => setOpen(false)}
-                    aria-current={isActivePath(link.href) ? "page" : undefined}
-                    className={cn(
-                      menuItemClass,
-                      index < primaryLinks.length && "font-semibold",
-                      isActivePath(link.href)
-                        ? "bg-surface-strong text-accent"
-                        : index < primaryLinks.length
-                          ? "text-foreground"
-                          : "text-muted"
-                    )}
-                  >
-                    {link.label}
-                  </Link>
-                </li>
-              ))}
-            {isDm && (
-              <li>
-                <button type="button" onClick={openPlayerView} className={cn(menuItemClass, "text-muted")}>
-                  <Eye size={15} aria-hidden />
-                  Player view
-                </button>
-              </li>
-            )}
-            {isPreview && (
-              <li>
-                <Link href="/" onClick={() => setOpen(false)} className={cn(menuItemClass, "text-foreground")}>
-                  Back to DM pages
-                </Link>
-              </li>
-            )}
-            {isAdmin && (
-              <li>
-                <Link
-                  href="/admin/users"
-                  onClick={() => setOpen(false)}
-                  aria-current={isActivePath("/admin/users") ? "page" : undefined}
-                  className={cn(menuItemClass, isActivePath("/admin/users") ? "bg-surface-strong text-accent" : "text-muted")}
-                >
-                  <UserCog size={15} aria-hidden />
-                  Users
-                  {waiting > 0 && <WaitingCount count={waiting} />}
-                </Link>
-              </li>
-            )}
-            <li>
-              <button type="button" onClick={handleSignOut} className={cn(menuItemClass, "text-muted")}>
-                <LogOut size={15} aria-hidden />
-                <span className="truncate">Sign out {displayName}</span>
-              </button>
-            </li>
-          </ul>
+          </div>
         </nav>
       )}
-    </header>
+
+      <header className="group/bar sticky top-0 z-10 border-b border-line bg-surface">
+        <div className="flex h-[calc(var(--bar-height)-1px)] items-center gap-3 px-3 sm:px-4">
+          <div className="flex min-w-0 items-center gap-3 max-xl:group-has-[#top-bar-controls>*]/bar:hidden">
+            <Link
+              href={homeHref}
+              className={cn(
+                "whitespace-nowrap font-[family-name:var(--font-display)] text-lg text-foreground",
+                // The campaign says where you are. The name of the app only fills in where there is room.
+                signedIn && !isClosed && mode !== "public" && "hidden md:block",
+                isDm && "xl:group-has-[#top-bar-controls>*]/bar:hidden"
+              )}
+            >
+              Vault of Encounters
+            </Link>
+            {signedIn && !isClosed && mode !== "public" && (
+              <CampaignSwitcher current={current} roleLabel={roleLabel} />
+            )}
+          </div>
+
+          <div id="top-bar-controls" className="flex min-w-0 flex-1 items-center gap-2 xl:gap-3" />
+
+          {!isClosed && (cloudStatus.kind !== "needs-campaign" || isDm) && (
+            <CloudStatusBadge status={cloudStatus} onRetry={retryCloudSync} />
+          )}
+
+          {signedIn && !isDm && (
+            <nav aria-label="Account" className="hidden items-center gap-2 lg:flex">
+              {isPreview && <Link href="/" className={plainButtonClass}>Back to DM pages</Link>}
+              {usersLink}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                aria-label={`Sign out ${displayName}`}
+                className={plainButtonClass}
+              >
+                <LogOut size={15} aria-hidden />
+                <span className="max-w-[10rem] truncate">{displayName}</span>
+              </button>
+            </nav>
+          )}
+
+          {signedIn && (
+            <button
+              type="button"
+              aria-label={open ? "Close menu" : "Open menu"}
+              aria-expanded={open}
+              onClick={() => setOpen((v) => !v)}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line text-foreground transition-colors hover:border-accent hover:text-accent lg:hidden"
+            >
+              {open ? <X size={18} /> : <Menu size={18} />}
+            </button>
+          )}
+        </div>
+
+        {open && signedIn && (
+          <nav aria-label="Main menu" className="max-h-[calc(100dvh-var(--bar-height))] overflow-y-auto border-b border-line bg-surface px-3 pb-3 pt-2 max-lg:absolute max-lg:inset-x-0 max-lg:top-full lg:hidden">
+            <ul className="flex flex-col gap-0.5">
+              {isDm &&
+                dmLinks.map(({ href, label, Icon }) => (
+                  <li key={href}>
+                    <Link
+                      href={href}
+                      onClick={() => setOpen(false)}
+                      aria-current={isActivePath(href) ? "page" : undefined}
+                      className={cn(menuItemClass, isActivePath(href) ? "bg-accent-soft font-bold text-accent" : "text-foreground")}
+                    >
+                      <Icon size={18} aria-hidden />
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              {isDm && (
+                <li>
+                  <button type="button" onClick={openPlayerView} className={cn(menuItemClass, "text-muted")}>
+                    <Eye size={15} aria-hidden />
+                    Player view
+                  </button>
+                </li>
+              )}
+              {isPreview && (
+                <li>
+                  <Link href="/" onClick={() => setOpen(false)} className={cn(menuItemClass, "text-foreground")}>
+                    Back to DM pages
+                  </Link>
+                </li>
+              )}
+              {isAdmin && (
+                <li>
+                  <Link
+                    href="/admin/users"
+                    onClick={() => setOpen(false)}
+                    aria-current={isActivePath("/admin/users") ? "page" : undefined}
+                    className={cn(menuItemClass, isActivePath("/admin/users") ? "bg-surface-strong text-accent" : "text-muted")}
+                  >
+                    <UserCog size={15} aria-hidden />
+                    Users
+                    {waiting > 0 && <WaitingCount count={waiting} />}
+                  </Link>
+                </li>
+              )}
+              <li>
+                <button type="button" onClick={handleSignOut} className={cn(menuItemClass, "text-muted")}>
+                  <LogOut size={15} aria-hidden />
+                  <span className="truncate">Sign out {displayName}</span>
+                </button>
+              </li>
+            </ul>
+          </nav>
+        )}
+      </header>
+    </>
   );
 };

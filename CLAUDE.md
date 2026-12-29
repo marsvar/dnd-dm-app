@@ -10,7 +10,7 @@
 > **Update this section before each working session.** This is the most important section for consistent results.
 
 ```
-Last worked on: 2026-03-27
+Last worked on: 2026-12-29
 Current focus:  PC persistence race condition fix (done); regression fixes from PR history
 Recently completed: Regression audit (player page, CSS combat tokens, mobile nav, bestiary, D&D Beyond importer), landing page redesign, PC persistence race condition fix (mergeLocalOnlyPcs), entity table Phase 2a already live.
 Blocked on / open questions: —
@@ -35,12 +35,13 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | Accounts and admins | ✅ Done | `user_access`: status (pending, approved, blocked), DM access and admin role; managed on `/admin/users`; DM sign-up on `/signup/dm`; a valid invite link approves a player |
 | Character sheet UI | ✅ Done | Full pen-and-paper style sheet: Overview, Skills, Combat, Bio, Rolls tabs |
 | Death save tracking | ✅ Done | `DEATH_SAVES_SET` event; 3-success/3-failure circle UI in combat inspector |
-| Attack rolls | ✅ Done | `AttackRoller` in the DM inspector and on the player encounter page: app rolls (animated dice) or own dice with tips, choice of target. Rules in `engine/attacks.ts`; monster attacks are read from the stat block text |
-| Inspiration (combat) | ✅ Done | `Zap` pip on PC combatant rows; DM grants/removes with one tap; writes to PC state |
-| Mobile nav | ✅ Done | Secondary links (Bestiary, Campaigns, Notes, Log) in mobile dropdown |
+| Attack rolls | ✅ Done | `AttackRoller` in `ActingPanel` and on the player encounter page: app rolls (animated dice) or own dice with tips, choice of target. Rules in `engine/attacks.ts`; monster attacks are read from the stat block text |
+| Inspiration (combat) | ✅ Done | `Zap` on the row; the DM grants or removes it in the panel for the selected combatant; writes to PC state |
+| Navigation | ✅ Done | `Nav.tsx`: menu on the left on DM pages from 1024px, a dropdown below that. A page puts its own controls in the top bar with `TopBarControls` |
 | D&D Beyond importer | ✅ Done | URL import + `persistToCloud`/`importSource`/`importId` fields on Pc |
 | Cloud save | ✅ Done | Row-level sync with a local ledger; save status in the nav; custom monsters included |
 | Landing page redesign | ✅ Done | StatTile, CommandCard, active encounter banner, command deck |
+| New design | 🚧 In progress | "Skifer" theme, menu on the left, full width, and the three-column combat screen are built. Overview, encounters, party, bestiary, notes and the player pages still have their old layout inside the new frame |
 | Combat CSS tokens | ✅ Done | `--combat-*` tokens derive from the theme tokens, so the combat screen follows light and dark mode |
 | Export / session log | 📋 Planned | Log entries exist; no export UI |
 
@@ -322,10 +323,12 @@ All color, font, and effect values must reference CSS custom properties from `ap
 | `--surface` | Card and panel backgrounds |
 | `--surface-strong` | Input fields, nested surfaces |
 | `--accent` | Interactive elements, CTAs |
+| `--accent-soft` | Selected and active areas, tags |
+| `--line` | Borders (`border-line`) |
 | `--muted` | Secondary text, placeholders |
 | `--ring` | Focus rings |
 
-**Forbidden:** `bg-black/5`, `bg-black/10`, `bg-white/60`, `bg-white/80` — these don't adapt to dark mode. Use `bg-surface` or `bg-surface-strong` instead. `border-black/10` is the only permitted `black/*` value.
+**Forbidden:** `bg-black/5`, `bg-black/10`, `bg-white/60`, `bg-white/80` — these don't adapt to dark mode. Use `bg-surface` or `bg-surface-strong` instead. Use `border-line` for borders: `border-black/10` is still in older pages, but is invisible in dark mode.
 
 **Dark mode:** handled automatically via `prefers-color-scheme: dark`. Do **not** use Tailwind `dark:` variants — use CSS token references only.
 
@@ -341,9 +344,9 @@ All color, font, and effect values must reference CSS custom properties from `ap
 
 Never create one-off border/radius/shadow/padding combinations in page files.
 
-- **`PageShell`** — required outermost wrapper on every page (`space-y-10`)
+- **`PageShell`** — required outermost wrapper on every page (`space-y-6`)
 - **`SectionTitle`** — first visible element on every feature page
-- **`Card`** — grouped feature area (`rounded-2xl border border-black/10 bg-surface p-5`)
+- **`Card`** — grouped feature area (`rounded-lg border border-line bg-surface p-4`)
 - **`Button`** — variants: `primary` (main CTA), `outline` (secondary/destructive-adjacent), `ghost` (tertiary)
 - **`Input`** / **`Textarea`** — always use these; never raw `<input>`
 - **`Pill`** — tones: `stat` (numeric values), `accent` (status), `neutral` (category tags)
@@ -360,11 +363,16 @@ PageShell
 ```
 Do not nest `Card` inside `Card`.
 
+### Combat screen (`app/encounters/player/CombatScreen.tsx`)
+Three fixed columns: the initiative, whoever has the turn, whoever is selected. A click on a row selects it, which makes it the target and shows its details. Nothing may push hit points, conditions or the roll result around: the result has a place of its own under the attacks. Below 1280px the last two columns share one place with a tab for each; on a phone that place has a set height. Typing a digit goes to the amount field, Enter deals damage, Shift+Enter heals.
+
 ### Participant rows (required anatomy, in order)
 1. `ParticipantAvatar` — identity anchor
 2. Name — truncated (`truncate min-w-0`)
 3. Kind pill — `PC` / `MONSTER` / `NPC` (`text-xs uppercase text-muted`)
 4. Stat grid — INIT, AC, HP in `font-mono` via `Pill`
+
+In combat the initiative comes first and the numbers stand without pills, so ten rows fit on a laptop.
 
 ### Overlays / modals
 - Backdrop: `bg-black/15 backdrop-blur-[1px]` (never darker)

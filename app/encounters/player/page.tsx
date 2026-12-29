@@ -1,50 +1,16 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Swords } from "lucide-react";
 import { EncounterCompleteDialog } from "../../components/EncounterCompleteDialog";
 import { Button, Card, Dialog, DialogClose, DialogContent, DialogTitle, LinkButton, PageShell, Pill, SectionTitle, Select } from "../../components/ui";
 import { useAppStore } from "../../lib/store/appStore";
 import { getDefaultEncounter } from "../../lib/engine/encounterSelectors";
 import { isDefeated } from "../../lib/engine/participantHelpers";
 import { PrepPhase } from "./PrepPhase";
-import { CombatHeader, TurnControls, useCombatShortcuts } from "./CombatHeader";
-import { CombatParticipantList } from "./CombatParticipantList";
-import { CombatInspector } from "./CombatInspector";
-import { PlayerAttackInbox } from "./PlayerAttackInbox";
-import { useCombatDamage } from "./useCombatDamage";
+import { useCombatShortcuts } from "./CombatHeader";
+import { CombatScreen } from "./CombatScreen";
 import type { Encounter } from "../../lib/models/types";
-
-const MOBILE_QUERY = "(max-width: 767px)";
-
-/** True below the md breakpoint. False on the first render, so server and client agree. */
-function useIsMobile() {
-  return useSyncExternalStore(
-    (onChange) => {
-      const mq = window.matchMedia(MOBILE_QUERY);
-      mq.addEventListener("change", onChange);
-      return () => mq.removeEventListener("change", onChange);
-    },
-    () => window.matchMedia(MOBILE_QUERY).matches,
-    () => false
-  );
-}
-
-/** Height of the site header, which wraps to two lines on narrow screens. */
-function useSiteHeaderHeight() {
-  return useSyncExternalStore(
-    (onChange) => {
-      const header = document.querySelector("header");
-      if (!header) return () => {};
-      const observer = new ResizeObserver(onChange);
-      observer.observe(header);
-      return () => observer.disconnect();
-    },
-    () => document.querySelector("header")?.offsetHeight ?? 0,
-    () => 0
-  );
-}
 
 export default function EncounterPlayerPage() {
   return (
@@ -60,9 +26,6 @@ function EncounterRunner() {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [isEndEncounterOpen, setIsEndEncounterOpen] = useState(false);
   const [completedEncounterSnapshot, setCompletedEncounterSnapshot] = useState<Encounter | null>(null);
-  const [pinned, setPinned] = useState<{ id: string; duringTurnOf: string | null } | null>(null);
-  const isMobile = useIsMobile();
-  const siteHeaderHeight = useSiteHeaderHeight();
 
   const encounters = useMemo(
     () => state.encounters.filter((e) => e.campaignId === state.activeCampaignId),
@@ -90,8 +53,6 @@ function EncounterRunner() {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [selectedEncounter]);
 
-  const { dealDamage, nudge } = useCombatDamage(selectedEncounter ?? null);
-
   const isLive = selectedEncounter?.combatMode === "live" && selectedEncounter.status !== "completed";
   useCombatShortcuts(isLive ? selectedEncounter.id : null);
 
@@ -104,13 +65,6 @@ function EncounterRunner() {
       document.body.style.overflow = prev;
     };
   }, [isLive]);
-
-  // An opened participant stays open until the turn passes, then the active one shows again.
-  const activeId = selectedEncounter?.activeParticipantId ?? null;
-  const activeParticipant = selectedEncounter?.participants.find((p) => p.id === activeId) ?? null;
-  const pinnedInspectorId = pinned && pinned.duringTurnOf === activeId ? pinned.id : null;
-  const setPinnedInspectorId = (id: string | null) =>
-    setPinned(id ? { id, duringTurnOf: activeId } : null);
 
   return (
     <>
@@ -162,75 +116,13 @@ function EncounterRunner() {
       </Dialog>
 
       {selectedEncounter && isLive ? (
-        <div
-          className="fixed inset-x-0 bottom-0 z-[5] flex animate-[combatEnter_200ms_ease-out_both] flex-col bg-combat-bg"
-          style={{ top: siteHeaderHeight }}
-        >
-          <CombatHeader
-            encounter={selectedEncounter}
-            onOpenSetup={() =>
-              dispatchEncounterEvent(selectedEncounter.id, { t: "COMBAT_MODE_SET", mode: "prep" })
-            }
-            onEndEncounter={() => setIsEndEncounterOpen(true)}
-          />
-          <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_400px]">
-            <div className="flex min-h-0 flex-col">
-              <PlayerAttackInbox encounter={selectedEncounter} onDamage={dealDamage} />
-              <div className="min-h-0 flex-1">
-                <CombatParticipantList
-                  encounter={selectedEncounter}
-                  pinnedInspectorId={pinnedInspectorId}
-                  onPin={setPinnedInspectorId}
-                  onDamage={dealDamage}
-                  nudge={nudge}
-                />
-              </div>
-            </div>
-            {/* Desktop inspector panel — hidden on mobile */}
-            {!isMobile && (
-              <aside aria-label="Combatant details" className="min-h-0 border-l border-combat-border">
-                <CombatInspector
-                  encounter={selectedEncounter}
-                  pinnedId={pinnedInspectorId}
-                  onUnpin={() => setPinnedInspectorId(null)}
-                  onDamage={dealDamage}
-                />
-              </aside>
-            )}
-          </div>
-
-          {isMobile && (
-            <div className="shrink-0 space-y-2 border-t border-combat-border bg-combat-surface p-2">
-              {activeParticipant && !isDefeated(activeParticipant) && (
-                <Button
-                  variant="outline"
-                  className="min-h-11 w-full gap-1.5"
-                  onClick={() => setPinnedInspectorId(activeParticipant.id)}
-                >
-                  <Swords size={16} className="shrink-0" aria-hidden />
-                  <span className="truncate">Attack with {activeParticipant.name}</span>
-                </Button>
-              )}
-              <TurnControls encounter={selectedEncounter} />
-            </div>
-          )}
-
-          {/* Mobile inspector — bottom sheet, opens when a participant is pinned on mobile */}
-          <Dialog
-            open={isMobile && pinnedInspectorId !== null}
-            onOpenChange={(open) => { if (!open) setPinnedInspectorId(null); }}
-          >
-            <DialogContent variant="sheet" aria-describedby={undefined} className="p-0">
-              <DialogTitle className="sr-only">Combatant details</DialogTitle>
-              <CombatInspector
-                encounter={selectedEncounter}
-                pinnedId={pinnedInspectorId}
-                onUnpin={() => setPinnedInspectorId(null)}
-                onDamage={dealDamage}
-              />
-            </DialogContent>
-          </Dialog>
-        </div>
+        <CombatScreen
+          encounter={selectedEncounter}
+          onOpenSetup={() =>
+            dispatchEncounterEvent(selectedEncounter.id, { t: "COMBAT_MODE_SET", mode: "prep" })
+          }
+          onEndEncounter={() => setIsEndEncounterOpen(true)}
+        />
       ) : (
         <PageShell>
           <SectionTitle

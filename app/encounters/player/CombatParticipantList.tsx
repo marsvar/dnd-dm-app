@@ -1,19 +1,18 @@
 // app/encounters/player/CombatParticipantList.tsx
 "use client";
-import { useState, useCallback } from "react";
+import { useState } from "react";
 import { Plus } from "lucide-react";
 import { CombatParticipantRow } from "../../components/CombatParticipantRow";
 import { Button } from "../../components/ui";
 import { isDefeated } from "../../lib/engine/participantHelpers";
 import { useAppStore } from "../../lib/store/appStore";
-import type { DeathSaves, Encounter, EncounterParticipant } from "../../lib/models/types";
+import type { Encounter, EncounterParticipant } from "../../lib/models/types";
 import { AddCombatantDialog } from "./AddCombatantDialog";
 
 interface Props {
   encounter: Encounter;
-  pinnedInspectorId: string | null;
-  onPin: (id: string | null) => void;
-  onDamage: (participantId: string, amount: number) => void;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
   /** A concentration check to call for, on the row of whoever took the damage. */
   nudge: { id: string; dc: number } | null;
 }
@@ -21,79 +20,57 @@ interface Props {
 const byInitiative = (a: EncounterParticipant, b: EncounterParticipant) =>
   (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity) || a.name.localeCompare(b.name);
 
-export function CombatParticipantList({ encounter, pinnedInspectorId, onPin, onDamage, nudge }: Props) {
-  const { dispatchEncounterEvent, updatePc, state } = useAppStore();
-  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
+export function CombatParticipantList({ encounter, selectedId, onSelect, nudge }: Props) {
+  const { dispatchEncounterEvent, state } = useAppStore();
   const [isAddOpen, setIsAddOpen] = useState(false);
 
-  const handlePin = useCallback((id: string) => {
-    onPin(pinnedInspectorId === id ? null : id);
-  }, [pinnedInspectorId, onPin]);
-
-  const handleHeal = useCallback((participantId: string, amount: number) => {
-    dispatchEncounterEvent(encounter.id, { t: "HEAL_APPLIED", participantId, amount });
-  }, [encounter.id, dispatchEncounterEvent]);
-
   // A PC at 0 HP stays in the initiative with death saves on the row. Defeated
-  // participants move below, but can still be healed or opened.
+  // participants move below, but can still be selected and healed.
   const sorted = [...encounter.participants].sort(byInitiative);
   const inTurnOrder = sorted.filter((p) => !isDefeated(p));
   const defeated = sorted.filter(isDefeated);
 
   const renderRow = (p: EncounterParticipant) => {
-    const pc = p.kind === "pc" && p.refId ? state.pcs.find((x) => x.id === p.refId) : null;
+    const isActive = p.id === encounter.activeParticipantId;
     return (
       <CombatParticipantRow
         key={p.id}
         participant={p}
-        isActive={p.id === encounter.activeParticipantId}
-        isExpanded={expandedRowId === p.id}
-        onExpand={setExpandedRowId}
-        onCollapse={() => setExpandedRowId(null)}
-        onPin={handlePin}
-        onDamage={onDamage}
-        onHeal={handleHeal}
-        onDeathSaves={(value: DeathSaves) =>
+        isActive={isActive}
+        isSelected={p.id === selectedId}
+        isTarget={p.id === selectedId && !isActive}
+        onSelect={onSelect}
+        onDeathSaves={(value) =>
           dispatchEncounterEvent(encounter.id, {
             t: "DEATH_SAVES_SET", participantId: p.id, pcId: p.refId ?? "", value,
           })
         }
-        inspiration={pc?.inspiration}
-        onToggleInspiration={pc ? () => updatePc(pc.id, { inspiration: !pc.inspiration }) : undefined}
-        concentrating={p.concentrating}
-        onToggleConcentration={() => dispatchEncounterEvent(encounter.id, {
-          t: "CONCENTRATION_SET", participantId: p.id, value: !p.concentrating,
-        })}
+        hasInspiration={p.kind === "pc" && Boolean(state.pcs.find((pc) => pc.id === p.refId)?.inspiration)}
         concentrationDc={nudge?.id === p.id ? nudge.dc : null}
       />
     );
   };
 
   return (
-    <div
-      className="flex h-full flex-col gap-1 overflow-y-auto bg-combat-surface p-2"
-      onClick={() => setExpandedRowId(null)}
-    >
-      {inTurnOrder.map(renderRow)}
+    <>
+      <ul aria-label="Initiative order" className="space-y-0.5">{inTurnOrder.map(renderRow)}</ul>
 
       {defeated.length > 0 && (
-        <div className="mt-2 border-t border-combat-border pt-2">
-          <h2 className="px-2 text-sm text-combat-fg-muted">Defeated</h2>
-          <div className="opacity-70">{defeated.map(renderRow)}</div>
+        <div className="mt-1 border-t border-line pt-1">
+          <h2 className="px-2 font-[family-name:var(--font-body)] text-sm font-bold tracking-normal text-muted">Defeated</h2>
+          <ul className="opacity-70">{defeated.map(renderRow)}</ul>
         </div>
       )}
 
-      <div className="p-1" onClick={(e) => e.stopPropagation()}>
-        <Button
-          variant="outline"
-          onClick={() => setIsAddOpen(true)}
-          className="flex min-h-11 w-full items-center justify-center gap-1.5"
-        >
-          <Plus size={16} aria-hidden />
-          Add combatant
-        </Button>
-        <AddCombatantDialog encounter={encounter} open={isAddOpen} onOpenChange={setIsAddOpen} />
-      </div>
-    </div>
+      <Button
+        variant="outline"
+        onClick={() => setIsAddOpen(true)}
+        className="mt-1 min-h-10 w-full gap-1.5 border-dashed"
+      >
+        <Plus size={16} aria-hidden />
+        Add combatant
+      </Button>
+      <AddCombatantDialog encounter={encounter} open={isAddOpen} onOpenChange={setIsAddOpen} />
+    </>
   );
 }

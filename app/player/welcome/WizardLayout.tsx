@@ -24,7 +24,7 @@ export default function WizardLayout({
   children,
 }: WizardLayoutProps) {
   return (
-    <div className="min-h-[calc(100dvh-65px)] px-4 pb-16 pt-12">
+    <div className="min-h-[calc(100dvh-var(--bar-height))] px-4 pb-16 pt-12">
       <div className="mx-auto w-full max-w-2xl space-y-6">
         <Card className="space-y-6">
           <div className="flex items-center justify-between">
