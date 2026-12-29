@@ -12,12 +12,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "../lib/supabase/client";
 import { getPartyPcs, groupCampaigns, isLedCampaign } from "../lib/engine/campaignSelectors";
-import type { Pc } from "../lib/models/types";
 import { useAppStore } from "../lib/store/appStore";
 import { isCloudPending } from "../lib/store/cloudSync";
 import { usePlayerSession } from "../lib/store/usePlayerSession";
 import { Button, Card, LinkButton, SectionTitle } from "../components/ui";
-import { ParticipantAvatar } from "../components/ParticipantAvatar";
+import { SelectableRow } from "../components/ListWithDetails";
+import { PartyRow } from "../components/PartyRow";
 
 const WAITING_RELOAD_MS = 20_000;
 
@@ -102,9 +102,9 @@ export default function PlayerPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-md">
+    <div className="mx-auto w-full max-w-2xl">
       {needsAssignment ? (
-        <Card className="mb-6 border-accent/30 bg-accent/5">
+        <Card className="mb-6 border-accent bg-accent-soft">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-foreground">Assignment needed</p>
@@ -147,36 +147,20 @@ export default function PlayerPage() {
               No characters in this campaign yet. Add them on the Party page.
             </Card>
           ) : (
-            <ul className="mt-6 flex flex-col gap-3">
-              {pcs.map((pc) => (
-                <li key={pc.id}>
-                  <CharacterButton pc={pc} onOpen={() => void enter(pc.id, campaign.id)} />
-                </li>
-              ))}
-            </ul>
+            <Card className="mt-4 p-2">
+              <ul>
+                {pcs.map((pc) => (
+                  <li key={pc.id}>
+                    <SelectableRow isSelected={false} onSelect={() => void enter(pc.id, campaign.id)}>
+                      <PartyRow pc={pc} />
+                    </SelectableRow>
+                  </li>
+                ))}
+              </ul>
+            </Card>
           )}
         </>
       )}
     </div>
-  );
-}
-
-function CharacterButton({ pc, onOpen }: { pc: Pc; onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="w-full rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-    >
-      <Card className="flex items-center gap-4 transition-colors hover:border-accent">
-        <ParticipantAvatar name={pc.name} visual={pc.visual} size="lg" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-semibold text-foreground">{pc.name}</p>
-          <p className="truncate text-sm text-muted">
-            {[pc.race, pc.className, `Level ${pc.level}`].filter(Boolean).join(" · ")}
-          </p>
-        </div>
-      </Card>
-    </button>
   );
 }

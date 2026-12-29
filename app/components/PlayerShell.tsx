@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * PlayerShell — mobile-first wrapper for the /player/* area.
- * Provides a bottom-tab navigation (Character · Encounter · Party) and
- * redirects to /player when the selected character is not yours.
+ * PlayerShell — the player's menu: at the bottom on a phone, on the left on a wide
+ * screen, like the DM's. Also redirects to /player when the selected character is not yours.
  */
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo } from "react";
 import { User, Swords, Users } from "lucide-react";
+import { railClass, railItemClass } from "./Nav";
 import { cn } from "./ui";
 import { useAppStore } from "../lib/store/appStore";
 import { isCloudPending } from "../lib/store/cloudSync";
@@ -25,12 +25,9 @@ const tabs = [
 
 export function PlayerShell({
   children,
-  wide = false,
   realtimeStatus,
 }: {
   children: ReactNode;
-  /** Expand max-width to 5xl for desktop sheet mode (character page). */
-  wide?: boolean;
   realtimeStatus?: PlayerViewStatus | null;
 }) {
   const { selectedPcId, campaignId, hydrated } = usePlayerSession();
@@ -42,7 +39,7 @@ export function PlayerShell({
   const pathname = usePathname();
   const statusLabel = useMemo(() => {
     if (!realtimeStatus || realtimeStatus === "live") return null;
-    if (realtimeStatus === "loading") return "Connecting to live updates...";
+    if (realtimeStatus === "loading") return "Connecting to live updates";
     if (realtimeStatus === "stale") return "May be outdated";
     if (realtimeStatus === "paused") return "Live updates paused";
     return null;
@@ -57,42 +54,52 @@ export function PlayerShell({
   if (!hydrated || !hasCharacter) return null;
 
   return (
-    <div className="flex min-h-[calc(100dvh-var(--bar-height))] flex-col">
-      {/* Scrollable content area — padded so it clears the tab bar */}
-      <main className={cn("mx-auto w-full flex-1 px-4 pb-24 pt-6", wide ? "max-w-5xl" : "max-w-2xl")}>
-        {children}
-      </main>
+    <div className="max-lg:pb-24">
+      {children}
 
-      {statusLabel ? (
-        <div className="fixed bottom-16 left-0 right-0 z-30 flex justify-center px-4" role="status" aria-live="polite">
-          <span className="rounded-full border border-black/10 bg-muted/90 px-3 py-1 text-[11px] font-semibold text-foreground shadow-sm">
+      {statusLabel && (
+        <p
+          role="status"
+          className="fixed bottom-4 right-6 z-30 rounded-lg bg-hp-mid-bg px-3 py-1 text-sm font-semibold text-hp-mid max-lg:hidden"
+        >
+          {statusLabel}
+        </p>
+      )}
+
+      <nav data-rail aria-label="Player menu" className={railClass}>
+        {tabs.map(({ href, label, Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            aria-current={pathname === href ? "page" : undefined}
+            className={cn(railItemClass, pathname === href ? "bg-accent-soft font-bold text-accent" : "text-muted")}
+          >
+            <Icon size={20} aria-hidden />
+            {label}
+          </Link>
+        ))}
+      </nav>
+
+      <nav aria-label="Player menu" className="fixed inset-x-0 bottom-0 z-20 flex flex-wrap border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
+        {statusLabel && (
+          <p role="status" className="w-full bg-hp-mid-bg py-0.5 text-center text-sm font-semibold text-hp-mid">
             {statusLabel}
-          </span>
-        </div>
-      ) : null}
-
-      {/* Fixed bottom tab bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-20 border-t border-black/10 bg-surface/95 backdrop-blur">
-        <ul className="mx-auto flex max-w-2xl">
-          {tabs.map(({ href, label, Icon }) => {
-            const active = pathname === href;
-            return (
-              <li key={href} className="flex-1">
-                <Link
-                  href={href}
-                  className={cn(
-                    "flex flex-col items-center gap-0.5 py-3 text-xs font-medium transition-colors",
-                    active ? "text-accent" : "text-muted hover:text-foreground"
-                  )}
-                  aria-current={active ? "page" : undefined}
-                >
-                  <Icon size={20} strokeWidth={active ? 2.5 : 1.8} />
-                  <span>{label}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+          </p>
+        )}
+        {tabs.map(({ href, label, Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            aria-current={pathname === href ? "page" : undefined}
+            className={cn(
+              "flex flex-1 flex-col items-center gap-0.5 py-2 text-sm font-medium",
+              pathname === href ? "font-bold text-accent" : "text-muted"
+            )}
+          >
+            <Icon size={20} aria-hidden />
+            {label}
+          </Link>
+        ))}
       </nav>
     </div>
   );

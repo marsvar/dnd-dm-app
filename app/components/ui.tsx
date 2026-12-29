@@ -205,7 +205,7 @@ export const FieldLabel = ({
 }) => (
   <label
     htmlFor={htmlFor}
-    className={cn("block text-xs uppercase tracking-[0.25em] text-muted", className)}
+    className={cn("block text-sm text-muted", className)}
   >
     {children}
   </label>
@@ -332,7 +332,7 @@ export const ConditionChip = ({
 }) => {
   const chip = (
     <span
-      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+      className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ring-accent/30"
       style={{ backgroundColor: "var(--condition-bg)", color: "var(--condition-fg)" }}
     >
       {label}

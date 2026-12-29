@@ -125,7 +125,7 @@ export default function PlayerImportPage() {
   if (success) {
     return (
       <WizardLayout
-        step={3}
+        step={inviteMode ? 3 : undefined}
         title="Character ready"
         subtitle="Your imported character has been assigned to you."
       >
@@ -141,7 +141,7 @@ export default function PlayerImportPage() {
 
   return (
     <WizardLayout
-      step={inviteMode ? 3 : 1}
+      step={inviteMode ? 3 : undefined}
       title={inviteMode ? "Import your character" : "Import a character"}
       subtitle="Paste your D&D Beyond character ID to preview and import."
       showBack={inviteMode}
@@ -149,7 +149,7 @@ export default function PlayerImportPage() {
     >
       <div className="space-y-6">
         {error ? (
-          <Card className="border-red-500/40 bg-red-500/5 text-sm text-red-700">{error}</Card>
+          <Card className="border-hp-low bg-hp-low-bg text-hp-low">{error}</Card>
         ) : null}
 
         {!inviteMode ? (
@@ -191,7 +191,7 @@ export default function PlayerImportPage() {
               {preview.className} • {preview.race} • Level {preview.level}
             </p>
             {needsReview ? (
-              <div className="space-y-2 rounded-xl border border-amber-400/50 bg-amber-100/40 p-3 text-xs text-amber-900">
+              <div className="space-y-2 rounded-xl border border-hp-mid bg-hp-mid-bg p-3 text-sm text-hp-mid">
                 <p className="font-semibold">Non-SRD content detected</p>
                 <p>
                   This character includes a class or race outside SRD. You can import it, but you’ll need to

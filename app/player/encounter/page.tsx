@@ -3,50 +3,53 @@
 /**
  * /player/encounter — Live encounter view for a player.
  *
- * Shows:
- *  - Round + active turn banner
- *  - Initiative order with HP masked for non-PC participants
- *    (monsters/NPCs show a colour-coded Pill instead of numbers)
- *  - Player's own combatant card (HP, conditions — read-only during live combat)
- *  - AttackRoller: attack + damage for weapons on the Pc sheet, by app or own dice
- *  - DeathSavePanel: interactive circles when currentHp ≤ 0
+ * Whose turn it is, your hit points and conditions always show at the top. Under it:
+ * the initiative, your attacks and a d20, side by side on a wide screen and as tabs on
+ * a phone. Monsters and NPCs show a rough state instead of hit points.
  *
  * Players cannot read the encounter itself. They get the snapshot in
  * campaign_player_view, where enemy HP is already masked. The local encounter is
  * only there when the DM opens this page on their own device.
  */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../../lib/store/appStore";
 import { usePlayerSession } from "../../lib/store/usePlayerSession";
 import { useCampaignPlayerView } from "../../lib/player/useCampaignPlayerView";
 import { cueClass } from "../../lib/player/playerCue";
-import { useRecordRoll, type PlayerRoll } from "../../lib/player/useRecordRoll";
+import { useRecordRoll } from "../../lib/player/useRecordRoll";
 import { useSendAttack } from "../../lib/player/useSendAttack";
 import { PlayerShell } from "../../components/PlayerShell";
-import { Button, Card, HpBar, ConditionChip, Input, Pill, cn } from "../../components/ui";
+import { Button, Card, ConditionChip, cn } from "../../components/ui";
 import { ParticipantAvatar } from "../../components/ParticipantAvatar";
 import type { DeathSaves, ParticipantVisual } from "../../lib/models/types";
 import { attackFromWeapon, rollsOf } from "../../lib/engine/attacks";
 import { AttackRoller } from "../../components/AttackRoller";
-import { DiceRoll } from "../../components/DiceRoll";
-import { Dices, Shield, Swords } from "lucide-react";
+import { DeathSaveTracker } from "../../components/DeathSaveTracker";
+import { PanelTabs } from "../../components/PanelTabs";
+import { HitPoints, RowStat } from "../../components/PartyRow";
+import { QuickRoll } from "../../components/QuickRoll";
+import { Swords } from "lucide-react";
 
-// ------------------------------------------------------------------
-// HP masking helper — returns a tone + label for enemy/NPC combatants
-// ------------------------------------------------------------------
-function hpTier(
-  current: number | null,
-  max: number | null
-): { label: string; tone: "accent" | "neutral" } {
-  if (current === null || max === null || max <= 0)
-    return { label: "Unknown", tone: "neutral" };
-  if (current <= 0) return { label: "Down", tone: "accent" };
-  const pct = current / max;
-  if (pct <= 0.25) return { label: "Critical", tone: "accent" };
-  if (pct <= 0.5) return { label: "Bloodied", tone: "neutral" };
-  return { label: "Healthy", tone: "neutral" };
+type Tier = "Healthy" | "Bloodied" | "Critical" | "Down" | "Unknown";
+
+const TIER_CLASS: Record<Tier, string> = {
+  Healthy: "bg-hp-full-bg text-hp-full",
+  Bloodied: "bg-hp-mid-bg text-hp-mid",
+  Critical: "bg-hp-low-bg text-hp-low",
+  Down: "bg-hp-zero-bg text-hp-zero",
+  Unknown: "bg-hp-zero-bg text-hp-zero",
+};
+
+/** What a player may know about the hit points of a monster or NPC. */
+function hpTier(current: number | null, max: number | null): Tier {
+  if (current === null || max === null || max <= 0) return "Unknown";
+  if (current <= 0) return "Down";
+  if (current / max <= 0.25) return "Critical";
+  return current / max <= 0.5 ? "Bloodied" : "Healthy";
 }
+
+type Tab = "attack" | "order" | "roll";
 
 type ParticipantView = {
   id: string;
@@ -57,7 +60,7 @@ type ParticipantView = {
   maxHp: number | null;
   tempHp: number | null;
   conditions: string[];
-  hpTier?: "Healthy" | "Bloodied" | "Critical" | "Down" | "Unknown";
+  hpTier?: Tier;
   refId?: string;
   visual?: ParticipantVisual;
   deathSaves: DeathSaves | null;
@@ -68,6 +71,7 @@ export default function PlayerEncounterPage() {
   const { state, dispatchEncounterEvent, updatePc } = useAppStore();
   const { payload: snapshot, status, cues } = useCampaignPlayerView(campaignId);
   const encounters = state.encounters;
+  const [pickedTab, setPickedTab] = useState<Tab | null>(null);
 
   // Find the running encounter scoped to the player's campaign (if set),
   // or fall back to any running encounter for backwards-compatibility.
@@ -80,23 +84,6 @@ export default function PlayerEncounterPage() {
 
   const hasSnapshot = Boolean(snapshot);
   const snapshotEncounter = hasSnapshot ? snapshot?.active_encounter ?? null : null;
-  const statusMessage =
-    !campaignId
-      ? null
-      : status === "loading" && !snapshot
-        ? "Connecting to live updates..."
-        : status === "stale"
-          ? "Live updates may be outdated."
-          : status === "paused" && snapshot
-            ? "Live updates paused."
-            : null;
-
-  const statusBanner = statusMessage ? (
-    <Card className="mb-4 border-amber-200 bg-amber-50 text-xs text-amber-700">
-      {statusMessage}
-    </Card>
-  ) : null;
-
   const encounterRound = snapshotEncounter?.round ?? localEncounter?.round ?? 1;
   const activeParticipantId =
     snapshotEncounter?.active_participant_id ?? localEncounter?.activeParticipantId ?? null;
@@ -154,7 +141,7 @@ export default function PlayerEncounterPage() {
   }, [hasSnapshot, snapshot, localEncounter]);
 
   // Resolve player's own participant (match by refId → selectedPcId)
-  const myParticipant = useMemo(() => {
+  const me = useMemo(() => {
     if (!selectedPcId) return null;
     return (
       participantViews.find((p) => p.kind === "pc" && p.refId === selectedPcId) ??
@@ -183,540 +170,193 @@ export default function PlayerEncounterPage() {
     });
   }, [participantViews]);
 
-  // Resolve active participant name
-  const activeName = useMemo(() => {
-    if (!activeParticipantId) return null;
-    return participantViews.find((p) => p.id === activeParticipantId)?.name ?? null;
-  }, [participantViews, activeParticipantId]);
+  const active = participantViews.find((p) => p.id === activeParticipantId) ?? null;
+
+  const realtimeStatus = snapshot || status === "loading" ? status : null;
 
   // Early returns must stay below every hook so hook order is stable when combat starts.
-  if (snapshot && snapshotEncounter === null) {
+  if (snapshot ? snapshotEncounter === null : !localEncounter) {
     return (
-      <PlayerShell realtimeStatus={snapshot || status === "loading" ? status : null}>
-        {statusBanner}
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <Swords size={40} className="mb-4 text-muted" strokeWidth={1.2} />
-          <p className="text-lg font-semibold text-foreground">No active encounter</p>
-          <p className="mt-1 text-sm text-muted">
-            Your DM hasn&apos;t started combat yet. Stand by.
-          </p>
-        </div>
-      </PlayerShell>
-    );
-  }
-
-  if (!snapshot && !localEncounter) {
-    return (
-      <PlayerShell realtimeStatus={snapshot || status === "loading" ? status : null}>
-        {statusBanner}
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <Swords size={40} className="mb-4 text-muted" strokeWidth={1.2} />
-          <p className="text-lg font-semibold text-foreground">No active encounter</p>
-          <p className="mt-1 text-sm text-muted">
-            Your DM hasn&apos;t started combat yet. Stand by.
-          </p>
+      <PlayerShell realtimeStatus={realtimeStatus}>
+        <div className="flex flex-col items-center py-20 text-center">
+          <Swords size={40} className="mb-4 text-muted" strokeWidth={1.2} aria-hidden />
+          <h1 className="text-xl font-semibold">No fight right now</h1>
+          <p className="mt-1 text-muted">This page opens the fight when your DM starts it.</p>
         </div>
       </PlayerShell>
     );
   }
 
   const isMyTurn =
-    activeParticipantId !== null && myParticipant?.id === activeParticipantId;
+    activeParticipantId !== null && me?.id === activeParticipantId;
 
   // Enemies first. Only what the initiative list already shows, so never AC or enemy HP.
   const targets = sorted
-    .filter((p) => p.id !== myParticipant?.id)
+    .filter((p) => p.id !== me?.id)
     .sort((a, b) => Number(b.kind === "monster") - Number(a.kind === "monster"))
     .map((p) => {
-      const state = p.hpTier ?? hpTier(p.currentHp, p.maxHp).label;
+      const state = p.hpTier ?? hpTier(p.currentHp, p.maxHp);
       return { id: p.id, name: p.name, ac: null, detail: p.kind === "monster" ? state : "", isDown: p.kind !== "pc" && state === "Down" };
     });
 
-  const atZeroHp = myParticipant !== null && (myParticipant.currentHp ?? 1) <= 0;
+  const saveDeathSaves = (value: DeathSaves) => {
+    if (!me || !selectedPcId) return;
+    if (localEncounter) {
+      dispatchEncounterEvent(localEncounter.id, {
+        t: "DEATH_SAVES_SET", participantId: me.id, pcId: selectedPcId, value,
+      });
+    } else {
+      updatePc(selectedPcId, { deathSaves: value });
+    }
+  };
+
+  const attacks = myPc?.weapons.map(attackFromWeapon) ?? [];
+  const tabs: { id: Tab; label: string }[] = [
+    ...(attacks.length > 0 ? [{ id: "attack" as const, label: "Attack" }] : []),
+    { id: "order", label: "Initiative" },
+    ...(myPc ? [{ id: "roll" as const, label: "Roll d20" }] : []),
+  ];
+  const tab = pickedTab ?? tabs[0].id;
+  const pane = (id: Tab) => cn("animate-none", tab !== id && "max-lg:hidden");
 
   return (
-    <PlayerShell realtimeStatus={snapshot || status === "loading" ? status : null}>
-      {statusBanner}
-      {/* Round / turn banner */}
+    <PlayerShell realtimeStatus={realtimeStatus}>
+      {/* Whose turn it is and how you are doing. Never behind a tab. */}
       <Card
         className={cn(
-          "mb-4 text-center transition-all",
-          isMyTurn && "border-accent shadow-[0_0_0_2px_var(--accent)]"
+          "mb-3 grid gap-x-6 gap-y-2 p-3 lg:grid-cols-2 lg:items-center",
+          isMyTurn && "border-accent shadow-[inset_0_0_0_1px_var(--accent)]"
         )}
       >
-        <p className="text-xs uppercase tracking-[0.3em] text-muted">
-          Round {encounterRound}
+        <p role="status" className="flex items-baseline gap-3">
+          <span className="shrink-0 text-muted">
+            Round <b className="font-mono text-foreground">{encounterRound}</b>
+          </span>
+          <span className={cn("min-w-0 truncate text-xl font-bold", isMyTurn && "text-accent")}>
+            {isMyTurn ? "Your turn" : active ? `${active.name}\u2019s turn` : "Waiting for initiative"}
+          </span>
         </p>
-        {activeName ? (
-          <p
-            className={cn(
-              "mt-1 text-lg font-bold",
-              isMyTurn ? "text-accent" : "text-foreground"
+        {me && (
+          <div className="min-w-0">
+            <div className="flex items-center gap-3">
+              <ParticipantAvatar name={me.name} visual={me.visual} size="sm" />
+              <span className="min-w-0 flex-1 truncate text-base font-bold">{me.name}</span>
+              <RowStat label="Init" name="Initiative" value={me.initiative ?? "–"} />
+              <span className="w-28 shrink-0"><HitPoints current={me.currentHp} max={me.maxHp} temp={me.tempHp} /></span>
+            </div>
+            {me.conditions.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {me.conditions.map((c) => <ConditionChip key={c} label={c} />)}
+              </div>
             )}
-          >
-            {isMyTurn ? "⚔ Your turn!" : `${activeName}'s turn`}
-          </p>
-        ) : (
-          <p className="mt-1 text-sm text-muted">Waiting for initiative…</p>
+            {(me.currentHp ?? 1) <= 0 && (
+              <DeathSaveTracker name={me.name} value={me.deathSaves ?? myPc?.deathSaves} onChange={saveDeathSaves} />
+            )}
+          </div>
         )}
       </Card>
 
-      {/* My combatant card */}
-      {myParticipant && (
-        <Card className="mb-4 border-accent/30">
-          <div className="mb-2 flex items-center gap-3">
-            <Shield size={16} className="text-accent" />
-            <span className="text-xs font-semibold uppercase tracking-[0.2em] text-accent">
-              You
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <ParticipantAvatar
-              name={myParticipant.name}
-              visual={myParticipant.visual}
-              size="md"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold text-foreground">{myParticipant.name}</p>
-              <p className="text-sm text-muted">
-                HP {myParticipant.currentHp ?? "—"} / {myParticipant.maxHp ?? "—"}
-                {myParticipant.tempHp ? (
-                  <span className="ml-1 text-cyan-400">
-                    +{myParticipant.tempHp}
-                  </span>
-                ) : null}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs text-muted">Initiative</p>
-              <p className="font-bold text-foreground">
-                {myParticipant.initiative ?? "—"}
-              </p>
-            </div>
-          </div>
+      <PanelTabs tabs={tabs} open={tab} onOpen={setPickedTab} className="mb-3 lg:hidden" />
 
-          <HpBar
-            current={myParticipant.currentHp ?? 0}
-            max={myParticipant.maxHp ?? 1}
-            className="mt-3 h-2"
-          />
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
+        <Card className={cn("p-1.5 lg:row-span-2", pane("order"))}>
+          <h2 className="sr-only">Initiative</h2>
+          <ul>
+            {sorted.map((p) => (
+              <InitiativeRow
+                key={p.id}
+                participant={p}
+                isMine={p.id === me?.id}
+                isActive={p.id === activeParticipantId}
+                cueActive={cues.participantIds.includes(p.id)}
+              />
+            ))}
+          </ul>
+        </Card>
 
-          {myParticipant.conditions.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {myParticipant.conditions.map((c) => (
-                <ConditionChip key={c} label={c} />
-              ))}
-            </div>
-          )}
-
-          {/* Death save tracker — visible when at 0 HP */}
-          {atZeroHp && (
-            <DeathSavePanel
-              deathSaves={
-                myParticipant.deathSaves ??
-                myPc?.deathSaves ?? { successes: 0, failures: 0, stable: false }
-              }
-              onSave={(ds) => {
-                if (!selectedPcId) return;
-                if (!localEncounter) {
-                  updatePc(selectedPcId, { deathSaves: ds });
-                  return;
-                }
-                dispatchEncounterEvent(localEncounter.id, {
-                  t: "DEATH_SAVES_SET",
-                  participantId: myParticipant.id,
-                  pcId: selectedPcId,
-                  value: ds,
-                });
+        {attacks.length > 0 && (
+          <Card className={pane("attack")}>
+            <h2 className="mb-2 text-lg font-semibold">Attack</h2>
+            <AttackRoller
+              attacks={attacks}
+              targets={targets}
+              saveLabel={localEncounter ? "Save roll" : "Send to DM"}
+              onAttack={(result) => {
+                rollsOf(result).forEach(recordRoll);
+                // The DM's own device already has the encounter.
+                if (!localEncounter) void sendAttack.send(result);
               }}
             />
-          )}
-
-          {/* Weapon roll panel — only shown when PC has weapons */}
-          {myPc && myPc.weapons.length > 0 && (
-            <div className="mt-3 border-t border-black/10 pt-3">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-[0.2em] text-muted">
-                <Swords size={12} className="mr-1 inline" />
-                Weapons
-              </p>
-              <AttackRoller
-                attacks={myPc.weapons.map(attackFromWeapon)}
-                targets={targets}
-                saveLabel={localEncounter ? "Save roll" : "Send to DM"}
-                onAttack={(result) => {
-                  rollsOf(result).forEach(recordRoll);
-                  // The DM's own device already has the encounter.
-                  if (!localEncounter) void sendAttack.send(result);
-                }}
-              />
-              <div role="status" className="mt-2 min-h-6 text-sm text-muted">
-                {sendAttack.status === "sending" && "Sending to your DM…"}
-                {sendAttack.status === "sent" && "Sent to your DM."}
-                {sendAttack.status === "failed" && (
-                  <span className="flex items-center gap-2 font-semibold text-hp-low">
-                    Your DM did not get the attack.
-                    <Button variant="outline" className="min-h-11" onClick={sendAttack.retry}>Send again</Button>
-                  </span>
-                )}
-              </div>
+            <div role="status" className="mt-2 min-h-6 text-sm text-muted">
+              {sendAttack.status === "sending" && "Sending to your DM…"}
+              {sendAttack.status === "sent" && "Sent to your DM."}
+              {sendAttack.status === "failed" && (
+                <span className="flex items-center gap-2 font-semibold text-hp-low">
+                  Your DM did not get the attack.
+                  <Button variant="outline" className="min-h-11" onClick={sendAttack.retry}>Send again</Button>
+                </span>
+              )}
             </div>
-          )}
-        </Card>
-      )}
+          </Card>
+        )}
 
-      {/* Initiative order */}
-      <p className="mb-2 text-xs uppercase tracking-[0.25em] text-muted">
-        Initiative Order
-      </p>
-      <ul className="flex flex-col gap-2">
-        {sorted.map((p) => {
-          const isMine = p.id === myParticipant?.id;
-          const isActive = p.id === activeParticipantId;
-          const cueActive = cues.participantIds.includes(p.id);
-          return (
-            <InitiativeRow
-              key={p.id}
-              participant={p}
-              isMine={isMine}
-              isActive={isActive}
-              cueActive={cueActive}
-            />
-          );
-        })}
-      </ul>
-
-      {/* Player roll section */}
-      {myPc && <RollSection onRecord={recordRoll} />}
+        {myPc && (
+          <Card className={pane("roll")}>
+            <h2 className="mb-2 text-lg font-semibold">Roll d20</h2>
+            <QuickRoll onRecord={recordRoll} />
+          </Card>
+        )}
+      </div>
     </PlayerShell>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Death save panel
-// ---------------------------------------------------------------------------
-function DeathSavePanel({
-  deathSaves,
-  onSave,
-}: {
-  deathSaves: DeathSaves;
-  onSave: (ds: DeathSaves) => void;
-}) {
-  const { successes, failures, stable } = deathSaves;
-
-  if (stable || successes >= 3) {
-    return (
-      <div className="mt-3 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-center text-sm font-semibold text-green-700">
-        ✓ Stable
-      </div>
-    );
-  }
-  if (failures >= 3) {
-    return (
-      <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-center text-sm font-semibold text-red-700">
-        ✗ Death
-      </div>
-    );
-  }
-
-  /** Click circle i: fills up to i if empty, or clears from i onward if already filled. */
-  const handleCircle = (type: "success" | "failure", i: number) => {
-    const current = type === "success" ? successes : failures;
-    const next = Math.max(0, Math.min(3, i < current ? i : i + 1));
-    if (type === "success") {
-      onSave({ successes: next, failures, stable: next >= 3 });
-    } else {
-      onSave({ successes, failures: next, stable });
-    }
-  };
-
-  return (
-    <div className="mt-3 rounded-xl border border-black/10 bg-surface-strong px-3 py-2">
-      <p className="mb-2 text-center text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted">
-        Death Saves
-      </p>
-      <div className="flex items-center justify-center gap-6">
-        {/* Successes */}
-        <div className="flex flex-col items-center gap-1">
-          <span className="text-[0.65rem] font-semibold uppercase text-green-600">Success</span>
-          <div className="flex gap-2">
-            {Array.from({ length: 3 }, (_, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => handleCircle("success", i)}
-                className={cn(
-                  "h-5 w-5 rounded-full border-2 transition-colors",
-                  i < successes
-                    ? "border-green-500 bg-green-500"
-                    : "border-black/20 bg-transparent hover:border-green-400"
-                )}
-                aria-label={`Death save success ${i + 1}`}
-              />
-            ))}
-          </div>
-        </div>
-        {/* Failures */}
-        <div className="flex flex-col items-center gap-1">
-          <span className="text-[0.65rem] font-semibold uppercase text-red-500">Failure</span>
-          <div className="flex gap-2">
-            {Array.from({ length: 3 }, (_, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => handleCircle("failure", i)}
-                className={cn(
-                  "h-5 w-5 rounded-full border-2 transition-colors",
-                  i < failures
-                    ? "border-red-500 bg-red-500"
-                    : "border-black/20 bg-transparent hover:border-red-400"
-                )}
-                aria-label={`Death save failure ${i + 1}`}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Initiative row
-// ---------------------------------------------------------------------------
+/** One line in the initiative. HP numbers for characters, a rough state for everyone else. */
 function InitiativeRow({
-  participant: p,
-  isMine,
-  isActive,
-  cueActive,
+  participant: p, isMine, isActive, cueActive,
 }: {
   participant: ParticipantView;
   isMine: boolean;
   isActive: boolean;
   cueActive: boolean;
 }) {
-  const showHp = p.kind === "pc";
-  const tier = p.hpTier
-    ? {
-        label: p.hpTier,
-        tone: (p.hpTier === "Critical" || p.hpTier === "Down" ? "accent" : "neutral") as
-          | "accent"
-          | "neutral",
-      }
-    : hpTier(p.currentHp, p.maxHp);
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (isActive) rowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [isActive]);
+  const tier = p.hpTier ?? hpTier(p.currentHp, p.maxHp);
 
   return (
     <li
+      ref={rowRef}
+      aria-current={isActive ? "true" : undefined}
       className={cn(
-        "flex items-center gap-3 rounded-2xl border px-4 py-3 transition-all",
-        isActive
-          ? "border-accent bg-accent/5"
-          : "border-black/10 bg-surface",
-        isMine && !isActive && "border-accent/30",
-        cueClass(cueActive)
+        "flex min-h-12 scroll-my-24 items-center gap-2.5 rounded-lg px-2 py-0.5",
+        cueClass(cueActive),
+        isActive && "bg-combat-active-row-bg",
+        isMine && "shadow-[inset_0_0_0_2px_var(--accent)]"
       )}
     >
-      {/* Initiative bubble */}
-      <div
-        className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold",
-          isActive
-            ? "border-accent bg-accent text-white"
-            : "border-black/10 bg-surface-strong text-muted"
-        )}
-      >
-        {p.initiative ?? "—"}
-      </div>
-
+      <span className="w-6 shrink-0 text-right font-mono text-base font-bold">
+        <span className="sr-only">Initiative </span>
+        {p.initiative ?? "–"}
+      </span>
       <ParticipantAvatar name={p.name} visual={p.visual} size="sm" />
-
-      {/* Name */}
-      <div className="min-w-0 flex-1">
-        <p
-          className={cn(
-            "truncate text-sm font-semibold",
-            isActive ? "text-accent" : "text-foreground"
-          )}
-        >
-          {p.name}
-          {isMine && (
-            <span className="ml-1.5 text-xs font-normal text-muted">(you)</span>
-          )}
-        </p>
-        {p.conditions.length > 0 && (
-          <div className="mt-0.5 flex flex-wrap gap-1">
-            {p.conditions.map((c: string) => (
-              <span
-                key={c}
-                className="rounded-full px-1.5 py-0 text-[10px] font-semibold"
-                style={{
-                  backgroundColor: "var(--condition-bg)",
-                  color: "var(--condition-fg)",
-                }}
-              >
-                {c}
-              </span>
-            ))}
-          </div>
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <span className="max-w-full truncate text-base font-bold leading-tight">{p.name}</span>
+        {isActive && (
+          <span className="rounded-md bg-accent px-1.5 text-sm font-bold leading-snug text-[color:var(--on-accent)]">Turn</span>
         )}
-      </div>
-
-      {/* HP display — full for PCs, masked for enemies */}
-      <div className="shrink-0 text-right">
-        {showHp ? (
-          <div className="flex flex-col items-end gap-0.5">
-            <span className="text-xs font-semibold text-foreground">
-              {p.currentHp ?? "—"} / {p.maxHp ?? "—"}
-            </span>
-            <HpBar
-              current={p.currentHp ?? 0}
-              max={p.maxHp ?? 1}
-              className="w-16"
-            />
-          </div>
-        ) : (
-          <Pill
-            label={tier.label}
-            tone={tier.tone}
-            className={cn(
-              tier.label === "Down" && "bg-red-100 text-red-600",
-              tier.label === "Critical" && "bg-orange-100 text-orange-600",
-              tier.label === "Bloodied" && "bg-yellow-100 text-yellow-700",
-              tier.label === "Healthy" && "bg-green-100 text-green-700"
-            )}
-          />
+        {isMine && (
+          <span className="rounded-md bg-accent-soft px-1.5 text-sm font-bold leading-snug text-accent ring-1 ring-inset ring-accent/30">You</span>
         )}
-      </div>
+        {p.conditions.map((c) => <ConditionChip key={c} label={c} />)}
+      </span>
+      {p.kind === "pc" ? (
+        <span className="w-20 shrink-0 md:w-24"><HitPoints current={p.currentHp} max={p.maxHp} temp={p.tempHp} /></span>
+      ) : (
+        <span className={cn("shrink-0 rounded-md px-1.5 text-sm font-bold leading-snug", TIER_CLASS[tier])}>{tier}</span>
+      )}
     </li>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Roll section — player records a roll into the encounter event log
-// ---------------------------------------------------------------------------
-function RollSection({ onRecord }: { onRecord: (roll: PlayerRoll) => void }) {
-  const [context, setContext] = useState("");
-  const [mode, setMode] = useState<"digital" | "manual">("digital");
-  const [manualValue, setManualValue] = useState("");
-  const [lastRoll, setLastRoll] = useState<number | null>(null);
-  const [rollCount, setRollCount] = useState(0);
-  const [pendingConfirm, setPendingConfirm] = useState(false);
-
-  function rollD20() {
-    const result = Math.floor(Math.random() * 20) + 1;
-    setLastRoll(result);
-    setRollCount((n) => n + 1);
-    setPendingConfirm(true);
-  }
-
-  function confirmRoll(total: number, rawMode: "digital" | "manual") {
-    onRecord({
-      mode: rawMode,
-      context: context.trim() || "Roll",
-      formula: "1d20",
-      rawRolls: [total],
-      total,
-    });
-    setContext("");
-    setManualValue("");
-    setLastRoll(null);
-    setPendingConfirm(false);
-  }
-
-  return (
-    <div className="mt-6">
-      <div className="mb-2 flex items-center gap-2">
-        <Dices size={14} className="text-muted" />
-        <p className="text-xs uppercase tracking-[0.25em] text-muted">Your rolls</p>
-      </div>
-      <Card className="space-y-3">
-        {/* Context label */}
-        <Input
-          placeholder="What are you rolling? (optional)"
-          value={context}
-          onChange={(e) => setContext(e.target.value)}
-        />
-
-        {/* Mode toggle */}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => { setMode("digital"); setLastRoll(null); setPendingConfirm(false); }}
-            className={cn(
-              "flex-1 rounded-full border py-1.5 text-xs font-semibold transition",
-              mode === "digital"
-                ? "border-accent bg-accent/10 text-accent"
-                : "border-black/10 text-muted hover:border-accent/50"
-            )}
-          >
-            Roll d20 for me
-          </button>
-          <button
-            type="button"
-            onClick={() => { setMode("manual"); setLastRoll(null); setPendingConfirm(false); }}
-            className={cn(
-              "flex-1 rounded-full border py-1.5 text-xs font-semibold transition",
-              mode === "manual"
-                ? "border-accent bg-accent/10 text-accent"
-                : "border-black/10 text-muted hover:border-accent/50"
-            )}
-          >
-            Enter result
-          </button>
-        </div>
-
-        {/* Digital mode */}
-        {mode === "digital" && (
-          <div className="space-y-2">
-            {pendingConfirm && lastRoll !== null ? (
-              <div className="flex items-center gap-3">
-                <DiceRoll key={rollCount} dice={[{ sides: 20, value: lastRoll }]} className="shrink-0" />
-                <div className="flex flex-1 gap-2">
-                  <Button className="flex-1 text-xs" onClick={() => confirmRoll(lastRoll, "digital")}>
-                    Record
-                  </Button>
-                  <Button variant="ghost" className="text-xs" onClick={rollD20}>
-                    Reroll
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <Button className="w-full" onClick={rollD20}>
-                Roll d20
-              </Button>
-            )}
-          </div>
-        )}
-
-        {/* Manual mode */}
-        {mode === "manual" && (
-          <div className="flex gap-2">
-            <Input
-              type="number"
-              min={1}
-              max={30}
-              placeholder="Result"
-              value={manualValue}
-              onChange={(e) => setManualValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  const v = Number(manualValue);
-                  if (v > 0) confirmRoll(v, "manual");
-                }
-              }}
-              className="flex-1"
-            />
-            <Button
-              className="shrink-0"
-              onClick={() => {
-                const v = Number(manualValue);
-                if (v > 0) confirmRoll(v, "manual");
-              }}
-            >
-              Record
-            </Button>
-          </div>
-        )}
-      </Card>
-    </div>
   );
 }

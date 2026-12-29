@@ -221,8 +221,8 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
         {inviteChanged ? <InviteChangedBanner onRestart={handleRestart} /> : null}
 
         {error ? (
-          <Card className="border-red-500/40 bg-red-500/5" role="alert">
-            <div className="space-y-2 text-sm text-red-700">
+          <Card className="border-hp-low bg-hp-low-bg text-hp-low" role="alert">
+            <div className="space-y-2">
               <p className="font-semibold">Invite problem</p>
               <p>{error}</p>
               <div className="flex flex-wrap gap-3">
@@ -278,7 +278,7 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
               <p className="text-sm text-muted">Open the invite link from your DM to continue.</p>
             )}
             {character ? (
-              <div className="flex items-center gap-4 border-t border-black/10 pt-4">
+              <div className="flex items-center gap-4 border-t border-line pt-4">
                 <ParticipantAvatar name={character.name} visual={character.visual ?? undefined} size="lg" />
                 <div className="min-w-0">
                   <p className="text-sm text-muted">Your DM has given you</p>
@@ -295,8 +295,8 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
         ) : null}
 
         {showChoose && !canChoose ? (
-          <Card className="border-red-500/40 bg-red-500/5" role="alert">
-            <div className="space-y-2 text-sm text-red-700">
+          <Card className="border-hp-low bg-hp-low-bg text-hp-low" role="alert">
+            <div className="space-y-2">
               <p className="font-semibold">Invite required</p>
               <p>Please reopen your invite link to continue.</p>
               <Button type="button" variant="outline" onClick={handleBack}>
@@ -334,7 +334,7 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
                       selected
                         ? "border-accent bg-accent/10 shadow-[var(--shadow-dialog)]"
-                        : "border-black/10 bg-surface hover:shadow-[var(--shadow-card)]"
+                        : "border-line bg-surface hover:shadow-[var(--shadow-card)]"
                     )}
                   >
                     <div className="flex items-center justify-between">
@@ -344,7 +344,7 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
                       <span
                         className={cn(
                           "h-4 w-4 rounded-full border",
-                          selected ? "border-accent bg-accent" : "border-black/20"
+                          selected ? "border-accent bg-accent" : "border-line"
                         )}
                       />
                     </div>

@@ -24,10 +24,10 @@ export default function WizardLayout({
   children,
 }: WizardLayoutProps) {
   return (
-    <div className="min-h-[calc(100dvh-var(--bar-height))] px-4 pb-16 pt-12">
+    <div className="sm:pt-6">
       <div className="mx-auto w-full max-w-2xl space-y-6">
         <Card className="space-y-6">
-          <div className="flex items-center justify-between">
+          {(showBack || step !== undefined) && <div className="flex items-center justify-between">
             {showBack ? (
               <Button
                 type="button"
@@ -39,14 +39,14 @@ export default function WizardLayout({
                 Back
               </Button>
             ) : (
-              <div className="h-9" />
+              <span />
             )}
             {step !== undefined && (
-              <div className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">
+              <div className="text-sm font-semibold text-muted">
                 Step {step} of 3
               </div>
             )}
-          </div>
+          </div>}
 
           {step !== undefined && <div className="flex flex-wrap items-center gap-3" aria-label="Onboarding steps">
             {steps.map((label, index) => {
@@ -60,17 +60,17 @@ export default function WizardLayout({
                     className={cn(
                       "flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold",
                       isActive
-                        ? "border-accent bg-accent/10 text-accent"
+                        ? "border-accent bg-accent-soft text-accent"
                         : isComplete
-                          ? "border-black/10 bg-surface-strong text-foreground"
-                          : "border-black/10 text-muted"
+                          ? "border-line bg-surface-strong text-foreground"
+                          : "border-line text-muted"
                     )}
                   >
                     <span
                       className={cn(
                         "flex h-5 w-5 items-center justify-center rounded-full text-[11px]",
                         isActive
-                          ? "bg-accent text-white"
+                          ? "bg-accent text-[color:var(--on-accent)]"
                           : isComplete
                             ? "bg-surface text-foreground"
                             : "bg-surface-strong text-muted"
@@ -81,7 +81,7 @@ export default function WizardLayout({
                     {label}
                   </div>
                   {stepNumber < steps.length ? (
-                    <div className="hidden h-px w-6 bg-black/10 sm:block" />
+                    <div className="hidden h-px w-6 bg-line sm:block" />
                   ) : null}
                 </div>
               );
