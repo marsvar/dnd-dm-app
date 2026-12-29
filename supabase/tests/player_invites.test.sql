@@ -2,6 +2,11 @@
 --   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/player_invites.test.sql
 begin;
 
+insert into auth.users (id, email) values
+  ('d0000000-0000-4000-8000-000000000001', 'd01@example.test'),
+  ('a0000000-0000-4000-8000-000000000001', 'a01@example.test'),
+  ('a0000000-0000-4000-8000-000000000002', 'a02@example.test');
+update public.user_access set status = 'approved' where user_id in (select id from auth.users where email like '%@example.test');
 insert into public.campaigns (id, dm_user_id, name) values
   ('c0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001', 'Invite test');
 insert into public.campaign_invites (id, campaign_id, role, token, expires_at, created_by) values

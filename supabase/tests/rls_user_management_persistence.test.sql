@@ -25,6 +25,13 @@ select set_config('tests.dm_pc_id', gen_random_uuid()::text, true);
 select set_config('tests.encounter_planned_id', gen_random_uuid()::text, true);
 select set_config('tests.encounter_active_id', gen_random_uuid()::text, true);
 
+insert into auth.users (id) values
+  (current_setting('tests.dm_id')::uuid),
+  (current_setting('tests.player_id')::uuid),
+  (current_setting('tests.other_id')::uuid);
+update public.user_access set status = 'approved', is_dm = user_id = current_setting('tests.dm_id')::uuid
+where user_id in (select id from auth.users where email is null);
+
 select set_config('request.jwt.claim.sub', current_setting('tests.dm_id'), true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
 set local role authenticated;

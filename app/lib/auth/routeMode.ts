@@ -9,8 +9,8 @@ export type RouteMode =
   /** Inside a campaign you lead. */
   | "dm";
 
-const PUBLIC = ["/login", "/signup", "/design-system", "/player/welcome"];
-const ACCOUNT = ["/start", "/campaigns", "/player/onboarding", "/player/import", "/player/recover"];
+const PUBLIC = ["/login", "/signup", "/signup/dm", "/design-system", "/player/welcome"];
+const ACCOUNT = ["/start", "/campaigns", "/admin/users", "/player/onboarding", "/player/import", "/player/recover"];
 
 export function getRouteMode(pathname: string): RouteMode {
   if (PUBLIC.includes(pathname)) return "public";

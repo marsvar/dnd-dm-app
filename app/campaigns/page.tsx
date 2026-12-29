@@ -22,6 +22,8 @@ import { useOpenCampaign } from "../lib/store/useOpenCampaign";
 import { getPartyPcs, groupCampaigns } from "../lib/engine/campaignSelectors";
 import { ParticipantAvatar } from "../components/ParticipantAvatar";
 import { Moon, Sunset, Trash2, Users } from "lucide-react";
+import { useAccess } from "../lib/auth/AccessProvider";
+import { createSupabaseClient } from "../lib/supabase/client";
 import { applyLongRest, applyShortRest } from "../lib/engine/pcEngine";
 
 // ---------------------------------------------------------------------------
@@ -135,11 +137,50 @@ function CampaignPartySection({ campaignId }: { campaignId: string }) {
 }
 
 // ---------------------------------------------------------------------------
+// Sub-component: for players, in place of the form for a new campaign
+// ---------------------------------------------------------------------------
+function RequestDmCard() {
+  const { access, reload } = useAccess();
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const request = async () => {
+    setSending(true);
+    const { error } = await createSupabaseClient().rpc("request_dm");
+    setFailed(Boolean(error));
+    if (!error) await reload();
+    setSending(false);
+  };
+
+  return (
+    <Card className="flex flex-wrap items-center gap-3">
+      <div className="min-w-0 flex-1 basis-60">
+        <h3 className="text-lg font-semibold">Lead your own campaign</h3>
+        <p role="status" className="mt-0.5 text-sm text-muted">
+          {access?.wants_dm
+            ? "You have asked for DM access. An admin will answer."
+            : "You need DM access to create campaigns. An admin approves it."}
+        </p>
+        {failed && <p role="alert" className="mt-1 text-sm text-accent">Could not send the request. Try again.</p>}
+      </div>
+      {!access?.wants_dm && (
+        <Button variant="outline" onClick={request} disabled={sending}>
+          {sending ? "Asking…" : "Ask for DM access"}
+        </Button>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main page
 // ---------------------------------------------------------------------------
 export default function CampaignsPage() {
   const { state, cloudStatus, addCampaign, updateCampaign, deleteCampaign } = useAppStore();
   const openCampaign = useOpenCampaign();
+  const { access, loading: accessLoading } = useAccess();
+  // Unknown access (no connection) does not take the form away from a DM.
+  const canCreate = access ? access.is_dm : !accessLoading;
   const { led, played } = groupCampaigns(state.campaigns);
 
   const [form, setForm] = useState({ name: "", description: "" });
@@ -191,7 +232,9 @@ export default function CampaignsPage() {
         <p className="text-sm text-muted">
           {isCloudPending(cloudStatus)
             ? "Loading your campaigns…"
-            : "No campaigns yet. Create one below, or open the invite link from your DM to join theirs."}
+            : canCreate
+              ? "No campaigns yet. Create one below, or open the invite link from your DM to join theirs."
+              : "No campaigns yet. Open the invite link from your DM to join theirs."}
         </p>
       )}
 
@@ -334,32 +377,35 @@ export default function CampaignsPage() {
       </section>}
 
       {/* --- Create form --- */}
-      <Card className="space-y-4">
-        <h3 className="text-lg font-semibold">New campaign</h3>
-        <div className="space-y-1">
-          <p className="text-xs uppercase tracking-[0.25em] text-muted">Name</p>
-          <Input
-            placeholder="The Ruins of Deepstone"
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-          />
-        </div>
-        <div className="space-y-1">
-          <p className="text-xs uppercase tracking-[0.25em] text-muted">
-            Description (optional)
-          </p>
-          <Textarea
-            rows={2}
-            placeholder="A short-form dungeon crawl…"
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-          />
-        </div>
-        <div className="flex justify-end">
-          <Button onClick={handleCreate}>Create campaign</Button>
-        </div>
-      </Card>
+      {canCreate && (
+        <Card className="space-y-4">
+          <h3 className="text-lg font-semibold">New campaign</h3>
+          <div className="space-y-1">
+            <p className="text-xs uppercase tracking-[0.25em] text-muted">Name</p>
+            <Input
+              placeholder="The Ruins of Deepstone"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleCreate()}
+            />
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs uppercase tracking-[0.25em] text-muted">
+              Description (optional)
+            </p>
+            <Textarea
+              rows={2}
+              placeholder="A short-form dungeon crawl…"
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+            />
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={handleCreate}>Create campaign</Button>
+          </div>
+        </Card>
+      )}
+      {access && !access.is_dm && <RequestDmCard />}
     </PageShell>
   );
 }

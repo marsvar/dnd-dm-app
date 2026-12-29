@@ -8,6 +8,7 @@ import WizardLayout from "./WizardLayout";
 import { normalizeWizardStep, shouldAllowChoose } from "./wizardState";
 import { withNext } from "../../lib/auth/nextPath";
 import type { ParticipantVisual } from "../../lib/models/types";
+import { useAccess } from "../../lib/auth/AccessProvider";
 import { usePlayerSession } from "../../lib/store/usePlayerSession";
 import { ParticipantAvatar } from "../../components/ParticipantAvatar";
 import { Button, Card, cn } from "../../components/ui";
@@ -52,6 +53,12 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
   const [character, setCharacter] = useState<InviteCharacter>(null);
   const [joining, setJoining] = useState(false);
   const { openPlayerCampaign } = usePlayerSession();
+  // In a ref, so that signing in does not exchange the token a second time.
+  const { reload } = useAccess();
+  const reloadAccess = useRef(reload);
+  useEffect(() => {
+    reloadAccess.current = reload;
+  }, [reload]);
   const [publicId, setPublicId] = useState<string | null>(null);
   const [contextId, setContextId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +106,8 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
         }
 
         const data = (await res.json()) as ExchangeResponse;
+        // The link may just have approved this account, which opens the next pages.
+        void reloadAccess.current();
         if (ignore) return;
         setSummary(data.summary ?? null);
         setCharacter(data.character ?? null);

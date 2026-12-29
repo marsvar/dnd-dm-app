@@ -5,6 +5,7 @@ import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { AppStoreProvider } from "./lib/store/appStore";
+import { AccessProvider } from "./lib/auth/AccessProvider";
 import { Nav } from "./components/Nav";
 import { DmLayoutGuard } from "./components/DmLayoutGuard";
 import { CombatActivePill } from "./components/CombatActivePill";
@@ -46,23 +47,25 @@ export default async function RootLayout({
       <body
         className={`${bodyFont.variable} ${displayFont.variable} ${monoFont.variable} antialiased text-foreground`}
       >
-        <AppStoreProvider>
-          <div className="min-h-screen">
-            {minimalShell ? (
-              <main className="mx-auto w-full max-w-6xl px-6 pb-16 pt-16 sm:px-8">
-                {children}
-              </main>
-            ) : (
-              <>
-                <Nav />
+        <AccessProvider>
+          <AppStoreProvider>
+            <div className="min-h-screen">
+              {minimalShell ? (
                 <main className="mx-auto w-full max-w-6xl px-6 pb-16 pt-16 sm:px-8">
-                  <DmLayoutGuard>{children}</DmLayoutGuard>
+                  {children}
                 </main>
-              </>
-            )}
-          </div>
-          {!minimalShell && <CombatActivePill />}
-        </AppStoreProvider>
+              ) : (
+                <>
+                  <Nav />
+                  <main className="mx-auto w-full max-w-6xl px-6 pb-16 pt-16 sm:px-8">
+                    <DmLayoutGuard>{children}</DmLayoutGuard>
+                  </main>
+                </>
+              )}
+            </div>
+            {!minimalShell && <CombatActivePill />}
+          </AppStoreProvider>
+        </AccessProvider>
         {!suppressAnalytics && <Analytics />}
         {!suppressAnalytics && <SpeedInsights />}
       </body>

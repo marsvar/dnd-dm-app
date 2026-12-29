@@ -31,7 +31,8 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | Schema versioning | 🚧 Partial | Version field exists; mismatch resets to seed (no migrate path yet) |
 | Error boundaries | 📋 Planned | No try/catch around reducer; silent failures possible |
 | Player view | ✅ Done | The DM decides who plays each character; players open only their own; full character sheet edit; roll input in encounter + character sheet |
-| Role per campaign | ✅ Done | `/campaigns` lists campaigns you lead and campaigns you play in; the role follows the open campaign. No global role, no PIN |
+| Role per campaign | ✅ Done | `/campaigns` lists campaigns you lead and campaigns you play in; the role follows the open campaign. The account only decides who may create campaigns. No PIN |
+| Accounts and admins | ✅ Done | `user_access`: status (pending, approved, blocked), DM access and admin role; managed on `/admin/users`; DM sign-up on `/signup/dm`; a valid invite link approves a player |
 | Character sheet UI | ✅ Done | Full pen-and-paper style sheet: Overview, Skills, Combat, Bio, Rolls tabs |
 | Death save tracking | ✅ Done | `DEATH_SAVES_SET` event; 3-success/3-failure circle UI in combat inspector |
 | Attack rolls | ✅ Done | `AttackRoller` in the DM inspector and on the player encounter page: app rolls (animated dice) or own dice with tips, choice of target. Rules in `engine/attacks.ts`; monster attacks are read from the stat block text |
@@ -164,6 +165,7 @@ Conventional commit messages preferred (e.g. `feat:`, `fix:`, `chore:`, `docs:`)
 /app/lib/engine/             Event engine (pure reducers, selectors)
 /app/lib/store/appStore.tsx  Client state (single source of truth)
 /app/lib/auth/routeMode.ts   Who a page is for: public, account, player or dm
+/app/lib/auth/access.ts      Account status, DM access and admin roles (UI mirror of set_user_access)
 /app/lib/engine/campaignSelectors.ts Campaigns you lead / play in, party of a campaign
 /app/lib/store/usePlayerSession.ts Player-selected PC and campaign
 /app/lib/supabase/client.ts  Browser Supabase client
@@ -189,7 +191,7 @@ proxy.ts                     Next.js middleware: session refresh + DM route prot
 - The ledger (`dnd_dm_app_cloud_v1` in localStorage) records which rows this browser has seen, with a content signature. Only write rows that changed; only delete rows in the ledger.
 - Never write before the signed-in user's data has loaded, and never delete with "everything not in local state".
 - Check every Supabase `error` and surface it through `cloudStatus`. Do not add fire-and-forget writes in components or store actions.
-- A new synced entity needs: a table with RLS, a `SYNC_TABLES` entry, a mapping in `buildCloudRows`, a merge in `mergeRemote`, and a test in `cloudSync.test.ts`.
+- A new synced entity needs: a table with RLS and the restrictive `approved_only` policy, a `SYNC_TABLES` entry, a mapping in `buildCloudRows`, a merge in `mergeRemote`, and a test in `cloudSync.test.ts`.
 
 **Rule:** Engine functions are pure; stores call engine functions; components call stores. No component may call engine functions directly.
 
@@ -441,6 +443,9 @@ Current coverage: unit tests exist and are well-structured. Integration and smok
 - **No error boundary in combat reducer** — if `applyEncounterEvent` throws (e.g. unexpected event shape), the state update silently fails. Should add try/catch with a visible error state.
 - **`conditions` is `string[]` not rich objects** — CLAUDE.md previously specified conditions as objects with id/source/duration. Current implementation uses `string[]`. Richer condition tracking is possible but deferred.
 - **The database decides who plays a character** — `pc_assignments` has one user per PC; the DM's own id means no player. Only a DM may insert or change it, and only a DM may insert PCs directly. Players join and create characters through the `/api/invites/*` routes. Never add a policy that lets the creator of a PC read it: they would keep access after a swap. `supabase/tests/character_assignment.test.sql` guards this.
+- **Only approved accounts reach data** — every public table needs the restrictive `approved_only` policy, and security definer functions must check `is_approved()` themselves; `supabase/tests/user_access.test.sql` fails for a table without it. The proxy keeps unapproved accounts out of `/api/`, because those routes use the service role. Access changes go only through `set_user_access`: an admin approves and gives DM access, a site admin does the rest but never changes their own status or role. Admins do not get access to other people's campaigns.
+- **Unknown access does not lock anyone out** — `useAccess().access` is null without a connection. The UI must then let a DM keep running combat; the database still enforces the rules.
+- **Admins get no email about new accounts** — they see a count on Users in the nav.
 - **Players cannot read DM data** — RLS gives a player their own PCs, the campaign and `campaign_player_view`, not notes, log, encounters or other PCs. Player pages must take everything else from the snapshot (`buildPlayerViewSnapshot`), so never put notes, PINs or monster HP numbers in it. Local encounters on player pages only exist on the DM's own device.
 - **Only a player's attacks reach the DM** — they go through `player_attacks`, and the DM confirms them in `PlayerAttackInbox` before damage is dealt. Other player rolls stay in the player's browser and disappear at the next cloud load.
 - **`hydrated` is hardcoded to `true` in appStore** — `const hydrated = true`. The hydration flash prevention is incomplete.

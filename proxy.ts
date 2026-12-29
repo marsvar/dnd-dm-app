@@ -2,15 +2,17 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * Auth proxy — two jobs:
+ * Auth proxy — three jobs:
  * 1. Refresh the Supabase session cookie on every request (keeps JWTs fresh).
  * 2. Redirect unauthenticated users to /login, and back again after sign-in.
+ * 3. Keep accounts that are not approved out of the API. Several routes use the service
+ *    role, which bypasses row level security.
  *
  * Public routes that never require auth:
  *   /login, /signup, /player/welcome, /_next/**, /favicon.ico
  */
 
-const PUBLIC_PATHS = ["/login", "/signup", "/design-system", "/player/welcome"];
+const PUBLIC_PATHS = ["/login", "/signup", "/signup/dm", "/design-system", "/player/welcome"];
 const PUBLIC_PREFIXES = ["/_next/", "/favicon"];
 const INVITE_CONTEXT_COOKIE = "invite_context";
 const INVITE_FALLBACK_COOKIE = "invite_context_fallback";
@@ -108,6 +110,17 @@ export async function proxy(request: NextRequest) {
       loginUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
     }
     return NextResponse.redirect(loginUrl);
+  }
+
+  // /invite/exchange is not under /api/: it is where an invite approves a new player.
+  if (pathname.startsWith("/api/")) {
+    const { data: approved, error } = await supabase.rpc("is_approved");
+    if (error) {
+      return NextResponse.json({ error: "Could not check your account. Try again." }, { status: 503 });
+    }
+    if (approved !== true) {
+      return NextResponse.json({ error: "Your account is not approved." }, { status: 403 });
+    }
   }
 
   return response;

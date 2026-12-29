@@ -8,6 +8,12 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', user_id)::text, true);
 end$$;
 
+insert into auth.users (id, email) values
+  ('d0000000-0000-4000-8000-000000000001', 'd01@example.test'),
+  ('d0000000-0000-4000-8000-000000000002', 'd02@example.test'),
+  ('a0000000-0000-4000-8000-000000000001', 'a01@example.test'),
+  ('a0000000-0000-4000-8000-000000000002', 'a02@example.test');
+update public.user_access set status = 'approved' where user_id in (select id from auth.users where email like '%@example.test');
 -- Users: d1 runs the campaign, d2 is a co-DM, a1 and a2 play, e1 is an outsider.
 insert into public.campaigns (id, dm_user_id, name) values
   ('c0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001', 'Read test');

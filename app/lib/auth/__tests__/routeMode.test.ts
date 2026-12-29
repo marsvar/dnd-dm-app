@@ -5,7 +5,9 @@ import { getRouteMode } from "../routeMode.ts";
 test("routes are public, account, player or DM", () => {
   assert.equal(getRouteMode("/login"), "public");
   assert.equal(getRouteMode("/player/welcome"), "public");
+  assert.equal(getRouteMode("/signup/dm"), "public");
   assert.equal(getRouteMode("/campaigns"), "account");
+  assert.equal(getRouteMode("/admin/users"), "account");
   assert.equal(getRouteMode("/player/onboarding"), "account");
   assert.equal(getRouteMode("/player"), "player");
   assert.equal(getRouteMode("/player/party"), "player");
