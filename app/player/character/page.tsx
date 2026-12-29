@@ -21,12 +21,13 @@ import type { Pc } from "../../lib/models/types";
 import { useCampaignPlayerView } from "../../lib/player/useCampaignPlayerView";
 import { useAppStore } from "../../lib/store/appStore";
 import { usePlayerSession } from "../../lib/store/usePlayerSession";
+import { addSlots, SpellList, SpellSlots } from "../../components/SpellSheet";
 import { BioPanel } from "./BioPanel";
+import { Block } from "./Block";
 import { FeaturesPanel } from "./FeaturesPanel";
 import { CoinsPanel, WeaponsPanel } from "./GearPanel";
 import { HitPointsPanel } from "./HitPointsPanel";
 import { RollsPanel } from "./RollsPanel";
-import { SpellsPanel } from "./SpellsPanel";
 import { StatsPanel } from "./StatsPanel";
 
 type Tab = "stats" | "combat" | "spells" | "features" | "bio" | "rolls";
@@ -117,7 +118,13 @@ export default function PlayerCharacterPage() {
       <PanelTabs tabs={TABS} open={tab} onOpen={setTab} className="mb-3 lg:hidden" />
 
       <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 xl:grid-cols-3">
-        <div className={pane("stats")}><StatsPanel pc={pc} up={up} /></div>
+        <div className="max-lg:contents lg:space-y-3">
+          <div className={pane("stats")}><StatsPanel pc={pc} up={up} /></div>
+          <div className={pane("spells")}>
+            <Block title="Spellcasting" addLabel="Add slots" onAdd={addSlots({ pc, up })}><SpellSlots pc={pc} up={up} /></Block>
+            <Block title="Spells"><SpellList pc={pc} up={up} /></Block>
+          </div>
+        </div>
 
         <div className="max-lg:contents lg:space-y-3">
           <div className={pane("combat")}>
@@ -125,7 +132,6 @@ export default function PlayerCharacterPage() {
             <WeaponsPanel pc={pc} up={up} />
             <CoinsPanel pc={pc} up={up} />
           </div>
-          <div className={pane("spells")}><SpellsPanel pc={pc} up={up} /></div>
         </div>
 
         <div className="max-lg:contents lg:grid lg:grid-cols-1 lg:items-start lg:gap-3 lg:max-xl:col-span-2 lg:max-xl:grid-cols-2">

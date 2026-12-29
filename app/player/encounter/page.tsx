@@ -23,7 +23,8 @@ import { PlayerShell } from "../../components/PlayerShell";
 import { Button, Card, ConditionChip, cn } from "../../components/ui";
 import { ParticipantAvatar } from "../../components/ParticipantAvatar";
 import type { DeathSaves, ParticipantVisual } from "../../lib/models/types";
-import { attackFromWeapon, rollsOf } from "../../lib/engine/attacks";
+import { attackFromWeapon, rollsOf, spellCastEvent } from "../../lib/engine/attacks";
+import { changeSlotUse } from "../../lib/engine/spells";
 import { AttackRoller } from "../../components/AttackRoller";
 import { DeathSaveTracker } from "../../components/DeathSaveTracker";
 import { PanelTabs } from "../../components/PanelTabs";
@@ -68,7 +69,7 @@ type ParticipantView = {
 
 export default function PlayerEncounterPage() {
   const { selectedPcId, campaignId } = usePlayerSession();
-  const { state, dispatchEncounterEvent, updatePc } = useAppStore();
+  const { state, dispatchEncounterEvent, updatePc, reloadFromCloud } = useAppStore();
   const { payload: snapshot, status, cues } = useCampaignPlayerView(campaignId);
   const encounters = state.encounters;
   const [pickedTab, setPickedTab] = useState<Tab | null>(null);
@@ -172,6 +173,13 @@ export default function PlayerEncounterPage() {
 
   const active = participantViews.find((p) => p.id === activeParticipantId) ?? null;
 
+  const isMyTurn = activeParticipantId !== null && me?.id === activeParticipantId;
+
+  // The DM may have changed the sheet since the last turn, such as giving a spell slot back.
+  useEffect(() => {
+    if (isMyTurn) void reloadFromCloud();
+  }, [isMyTurn, reloadFromCloud]);
+
   const realtimeStatus = snapshot || status === "loading" ? status : null;
 
   // Early returns must stay below every hook so hook order is stable when combat starts.
@@ -186,9 +194,6 @@ export default function PlayerEncounterPage() {
       </PlayerShell>
     );
   }
-
-  const isMyTurn =
-    activeParticipantId !== null && me?.id === activeParticipantId;
 
   // Enemies first. Only what the initiative list already shows, so never AC or enemy HP.
   const targets = sorted
@@ -211,8 +216,10 @@ export default function PlayerEncounterPage() {
   };
 
   const attacks = myPc?.weapons.map(attackFromWeapon) ?? [];
+  const hasSpells = (myPc?.spellcasting.spells?.length ?? 0) > 0;
+  const canAct = attacks.length > 0 || hasSpells;
   const tabs: { id: Tab; label: string }[] = [
-    ...(attacks.length > 0 ? [{ id: "attack" as const, label: "Attack" }] : []),
+    ...(canAct ? [{ id: "attack" as const, label: hasSpells ? "Attack and cast" : "Attack" }] : []),
     { id: "order", label: "Initiative" },
     ...(myPc ? [{ id: "roll" as const, label: "Roll d20" }] : []),
   ];
@@ -274,14 +281,25 @@ export default function PlayerEncounterPage() {
           </ul>
         </Card>
 
-        {attacks.length > 0 && (
+        {canAct && (
           <Card className={pane("attack")}>
-            <h2 className="mb-2 text-lg font-semibold">Attack</h2>
+            <h2 className="mb-2 text-lg font-semibold">{hasSpells ? "Attack and cast" : "Attack"}</h2>
             <AttackRoller
               attacks={attacks}
+              caster={myPc}
+              self={me && { id: me.id, name: me.name, ac: null, detail: "", isDown: false }}
               targets={targets}
               saveLabel={localEncounter ? "Save roll" : "Send to DM"}
               onAttack={(result) => {
+                const cast = me && spellCastEvent(result, me.id, myPc?.id);
+                if (cast && localEncounter) {
+                  dispatchEncounterEvent(localEncounter.id, cast);
+                } else if (cast && myPc && cast.slotLevel > 0) {
+                  const { spellcasting } = myPc;
+                  updatePc(myPc.id, {
+                    spellcasting: { ...spellcasting, spellSlots: changeSlotUse(spellcasting.spellSlots, cast.slotLevel, 1) },
+                  });
+                }
                 rollsOf(result).forEach(recordRoll);
                 // The DM's own device already has the encounter.
                 if (!localEncounter) void sendAttack.send(result);
@@ -292,7 +310,7 @@ export default function PlayerEncounterPage() {
               {sendAttack.status === "sent" && "Sent to your DM."}
               {sendAttack.status === "failed" && (
                 <span className="flex items-center gap-2 font-semibold text-hp-low">
-                  Your DM did not get the attack.
+                  Your DM did not get it.
                   <Button variant="outline" className="min-h-11" onClick={sendAttack.retry}>Send again</Button>
                 </span>
               )}

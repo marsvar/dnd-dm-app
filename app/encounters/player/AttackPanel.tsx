@@ -4,12 +4,12 @@ import { useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
 import { AttackRoller, type AttackTarget } from "../../components/AttackRoller";
 import { Button, FieldLabel, Input } from "../../components/ui";
-import { formatDamage, parseDamage, rollsOf, type Attack } from "../../lib/engine/attacks";
+import { formatDamage, parseDamage, rollsOf, spellCastEvent, type Attack } from "../../lib/engine/attacks";
 import { isDefeated } from "../../lib/engine/participantHelpers";
 import { formatMod } from "../../lib/engine/pcEngine";
 import { useAppStore } from "../../lib/store/appStore";
 import { useStoredValue } from "../../lib/store/useStoredValue";
-import type { Encounter, EncounterParticipant } from "../../lib/models/types";
+import type { Encounter, EncounterParticipant, Pc } from "../../lib/models/types";
 
 /** Attacks the DM typed in, by creature, so every Thug shares them and a refresh keeps them. */
 type ExtraAttacks = Record<string, Attack[]>;
@@ -20,13 +20,15 @@ interface Props {
   attacker: EncounterParticipant;
   /** From the character's weapons or the monster's stat block. */
   attacks: Attack[];
+  /** The character sheet, for its spells. */
+  pc: Pc | null;
   /** Whoever is selected in the list. Null when that is the attacker. */
   target: EncounterParticipant | null;
   /** Returns the id of the damage event. */
   onDamage: (participantId: string, amount: number) => string | null;
 }
 
-export function AttackPanel({ encounter, attacker, attacks, target, onDamage }: Props) {
+export function AttackPanel({ encounter, attacker, attacks, pc, target, onDamage }: Props) {
   const { dispatchEncounterEvent } = useAppStore();
   const [extras, setExtras] = useStoredValue("dnd_dm_app_extra_attacks", NO_EXTRAS);
   const creatureKey = attacker.refId ?? attacker.id;
@@ -47,11 +49,18 @@ export function AttackPanel({ encounter, attacker, attacks, target, onDamage }: 
       </p>
       <AttackRoller
         attacks={[...attacks, ...own]}
+        caster={pc}
+        self={toAttackTarget(attacker)}
         target={target && toAttackTarget(target)}
         isSteady
         onDamage={onDamage}
+        onHeal={(participantId, amount) =>
+          dispatchEncounterEvent(encounter.id, { t: "HEAL_APPLIED", participantId, amount })
+        }
         isApplied={(eventId) => encounter.eventLog.some((e) => e.id === eventId)}
         onAttack={(result) => {
+          const cast = spellCastEvent(result, attacker.id, pc?.id);
+          if (cast) dispatchEncounterEvent(encounter.id, cast);
           for (const roll of rollsOf(result)) {
             dispatchEncounterEvent(encounter.id, { t: "ROLL_RECORDED", actorId: attacker.id, ...roll });
           }
@@ -60,7 +69,7 @@ export function AttackPanel({ encounter, attacker, attacks, target, onDamage }: 
         onRemove={(id) => setExtras({ ...extras, [creatureKey]: own.filter((a) => a.id !== id) })}
       />
       <AddAttack
-        startOpen={attacks.length + own.length === 0}
+        startOpen={attacks.length + own.length + (pc?.spellcasting.spells?.length ?? 0) === 0}
         onAdd={(attack) => setExtras({ ...extras, [creatureKey]: [...own, attack] })}
       />
     </div>

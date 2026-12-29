@@ -16,7 +16,22 @@ export type Attack = {
   damage: Damage;
   /** Range, damage type and riders, as the DM or player would read them. */
   summary: string;
+  /** Set for spells. */
+  spell?: SpellCast & { level: number; hasSlot: boolean };
 };
+
+export type SpellCast = {
+  /** 0 when no slot is used. */
+  slotLevel: number;
+  concentration: boolean;
+  /** What the target must roll, e.g. "DC 15 Dex". */
+  save?: string;
+  isHealing: boolean;
+};
+
+/** False for spells such as Shield, which are cast without any dice. */
+export const hasRoll = ({ toHit, damage }: Attack) =>
+  toHit !== null || damage.dice.length > 0 || damage.bonus > 0;
 
 export type RollStyle = "normal" | "advantage" | "disadvantage";
 
@@ -161,19 +176,35 @@ export type AttackResult = {
   /** `d20` is the die that counts, so a natural 1 or 20 can be told apart. */
   attack: (DiceResult & { d20: number }) | null;
   damage: DiceResult | null;
+  /** Set for spells. For healing, `damage` is the hit points regained. */
+  spell?: SpellCast;
+  /** Another roll of a spell already cast, such as the next ray. It uses no new slot. */
+  isRepeat?: boolean;
 };
 
 /** The attack and damage rolls as separate entries for the combat log. */
 export function rollsOf(result: AttackResult) {
-  const { mode, name, targetName, attack, damage } = result;
+  const { mode, name, targetName, attack, damage, spell } = result;
   const entry = (what: string, { formula, rawRolls, total }: DiceResult) => ({
     mode, formula, rawRolls, total,
     context: `${name} ${what}${targetName ? ` vs ${targetName}` : ""}`,
   });
   return [
     ...(attack ? [entry("attack", attack)] : []),
-    ...(damage ? [entry("damage", damage)] : []),
+    ...(damage ? [entry(spell?.isHealing ? "healing" : "damage", damage)] : []),
   ];
+}
+
+/**
+ * The event for a spell that was just cast, or null when the rolls say enough on their own:
+ * more rolls of the same cast, and cantrips with dice.
+ */
+export function spellCastEvent(result: AttackResult, participantId: string, pcId?: string) {
+  const { spell, isRepeat, name, attack, damage } = result;
+  if (!spell || isRepeat) return null;
+  if (!spell.slotLevel && !spell.concentration && (attack || damage)) return null;
+  const { slotLevel, concentration } = spell;
+  return { t: "SPELL_CAST" as const, participantId, name, slotLevel, concentration, pcId };
 }
 
 /** Judges a finished attack against the target's AC. */
@@ -206,7 +237,8 @@ export function parseAttackResult(value: unknown): AttackResult | null {
       ? { ...roll, d20: d20 as number }
       : null;
   const damage = dice(v.damage);
-  if (!name || (!attack && !damage)) return null;
+  const spell = readSpellCast(v.spell);
+  if (!name || (!attack && !damage && !spell)) return null;
   return {
     mode: v.mode === "manual" ? "manual" : "digital",
     name,
@@ -214,5 +246,18 @@ export function parseAttackResult(value: unknown): AttackResult | null {
     targetName: text(v.targetName),
     attack,
     damage: damage && { ...damage, total: Math.max(0, damage.total) },
+    ...(spell && { spell, isRepeat: v.isRepeat === true }),
+  };
+}
+
+function readSpellCast(value: unknown): SpellCast | null {
+  if (!value || typeof value !== "object") return null;
+  const { slotLevel, concentration, save, isHealing } = value as Record<string, unknown>;
+  if (!Number.isInteger(slotLevel) || (slotLevel as number) < 0 || (slotLevel as number) > 9) return null;
+  return {
+    slotLevel: slotLevel as number,
+    concentration: concentration === true,
+    save: typeof save === "string" ? save.slice(0, 20) : undefined,
+    isHealing: isHealing === true,
   };
 }

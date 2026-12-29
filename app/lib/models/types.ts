@@ -115,6 +115,44 @@ export type SpellSlot = {
 };
 
 /**
+ * A spell as facts to roll and cast with. Never holds the rules text of the spell:
+ * characters may know spells from outside the SRD.
+ */
+export type Spell = {
+  id: string;
+  name: string;
+  /** 0 is a cantrip. */
+  level: number;
+  /** Casting time, e.g. "1 action" */
+  time: string;
+  /** e.g. "120 ft." or "Self, 15 ft. cone" */
+  range: string;
+  concentration: boolean;
+  ritual: boolean;
+  /** Ready to cast. Always true for cantrips and for classes that do not prepare spells. */
+  prepared: boolean;
+  /** Cast without a spell slot, such as a racial spell. */
+  isFree: boolean;
+  /** Set when the spell uses another ability than the character's other spells. */
+  ability?: keyof AbilityScores;
+  /** Needs a spell attack roll. */
+  isAttack: boolean;
+  /** The save the target makes, if any. */
+  save: keyof AbilityScores | null;
+  /** Damage or healing at the lowest slot, e.g. "8d6". Empty when there is nothing to roll. */
+  dice: string;
+  /** The spellcasting modifier is added to the dice. */
+  addsModifier: boolean;
+  /** e.g. "fire". Empty for healing. */
+  damageType: string;
+  isHealing: boolean;
+  /** Extra dice from a higher slot, e.g. "1d6". */
+  upcastDice: string;
+  /** Slot levels it takes to add `upcastDice` once. Usually 1. */
+  upcastEvery: number;
+};
+
+/**
  * Spellcasting header data.
  * `spellcastingAbility` drives getSpellSaveDc and getSpellAttackBonus in pcEngine.
  * `spellSlots` is the per-level slot array.
@@ -122,6 +160,8 @@ export type SpellSlot = {
 export type SpellcastingInfo = {
   spellcastingAbility: keyof AbilityScores | null;
   spellSlots: SpellSlot[];
+  /** Missing on characters saved before spells were added. */
+  spells?: Spell[];
 };
 
 /**

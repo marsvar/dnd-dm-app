@@ -20,6 +20,7 @@ function describeEvent(event: EncounterEvent, participants: EncounterParticipant
     case "HEAL_APPLIED": return `${event.amount} healing to ${name}`;
     case "CONDITIONS_SET": return `conditions on ${name}`;
     case "CONCENTRATION_SET": return `concentration on ${name}`;
+    case "SPELL_CAST": return `${name} casting ${event.name}`;
     case "NOTES_SET": return `notes on ${name}`;
     case "TEMP_HP_SET": return `temp HP on ${name}`;
     case "DEATH_SAVES_SET": return `death save for ${name}`;

@@ -4,6 +4,7 @@ import { ParticipantAvatar } from "../../components/ParticipantAvatar";
 import {
   formatMod, getAbilityMod, getPassivePerception, getSaveTotal,
 } from "../../lib/engine/pcEngine";
+import { castableSpells, spellsOf } from "../../lib/engine/spells";
 import type { EncounterParticipant, Monster, Pc } from "../../lib/models/types";
 
 const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"] as const;
@@ -56,13 +57,21 @@ export function AbilityGrid({ source: { pc, monster } }: { source: Source }) {
 }
 
 /** Traits, other actions, spells and senses, as short paragraphs. */
-export function CombatantFacts({ source: { pc, monster }, otherActions }: { source: Source; otherActions: string[] }) {
+export function CombatantFacts({
+  source: { pc, monster }, otherActions, hasSpellList = false,
+}: {
+  source: Source;
+  otherActions: string[];
+  /** The spells and slots already show above. */
+  hasSpellList?: boolean;
+}) {
   const slots = pc?.spellcasting?.spellSlots?.filter((slot) => slot.total > 0) ?? [];
   const ability = pc?.spellcasting?.spellcastingAbility;
   const spellMod = pc && ability ? pc.proficiencyBonus + getAbilityMod(pc.abilities[ability]) : null;
   const facts: [string, string | null | undefined | false][] = [
     ["Spells", spellMod !== null && `save DC ${8 + spellMod}, attack ${formatMod(spellMod)}`],
-    ["Slots left", slots.map((slot) => `level ${slot.level}: ${slot.total - slot.used} of ${slot.total}`).join(", ")],
+    ["Prepared", !hasSpellList && pc && castableSpells(pc, null).map((s) => s.name).join(", ")],
+    ["Slots left", !(hasSpellList && pc && spellsOf(pc).length) && slots.map((slot) => `level ${slot.level}: ${slot.total - slot.used} of ${slot.total}`).join(", ")],
     ["Resources", pc?.resources.join(", ")],
     ["Passive perception", pc && String(getPassivePerception(pc))],
     ["Senses", monster?.senses],

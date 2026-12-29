@@ -34,6 +34,8 @@ function describe(event: EncounterEvent, before: Encounter, after: Encounter): s
     }
     case "CONCENTRATION_SET":
       return `${name} ${event.value ? "is concentrating" : "stopped concentrating"}`;
+    case "SPELL_CAST":
+      return `${name} cast ${event.name}${event.slotLevel ? ` with a level ${event.slotLevel} slot` : ""}`;
     case "DEATH_SAVES_SET": {
       const { successes, failures } = event.value;
       if (is && isDefeated(is)) return `${name} died`;

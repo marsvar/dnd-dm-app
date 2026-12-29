@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Swords } from "lucide-react";
 import { Outcome } from "../../components/AttackRoller";
 import { Button, Select } from "../../components/ui";
-import { resultOutcome, rollsOf } from "../../lib/engine/attacks";
+import { resultOutcome, rollsOf, spellCastEvent } from "../../lib/engine/attacks";
 import { isDefeated } from "../../lib/engine/participantHelpers";
 import { useAppStore } from "../../lib/store/appStore";
 import type { Encounter } from "../../lib/models/types";
@@ -35,7 +35,7 @@ export function PlayerAttackInbox({ encounter, onDamage }: Props) {
 function AttackCard({
   encounter, attack: { id, pcId, result }, take, onDamage,
 }: Props & { attack: PlayerAttack; take: (id: string) => Promise<boolean> }) {
-  const { dispatchEncounterEvent, state } = useAppStore();
+  const { dispatchEncounterEvent, reloadFromCloud, state } = useAppStore();
   const [targetId, setTargetId] = useState(result.targetId ?? "");
   const [isBusy, setIsBusy] = useState(false);
 
@@ -44,7 +44,9 @@ function AttackCard({
   const target = encounter.participants.find((p) => p.id === targetId) ?? null;
   const outcome = resultOutcome(result, target?.ac ?? null);
   const damage = result.damage?.total ?? 0;
-  const half = Math.floor(damage / 2);
+  const { spell } = result;
+  const isHealing = spell?.isHealing === true;
+  const half = isHealing ? 0 : Math.floor(damage / 2);
   const isMiss = outcome === "miss";
 
   const settle = async (dealt: number) => {
@@ -52,12 +54,19 @@ function AttackCard({
     const isMine = await take(id);
     setIsBusy(false);
     if (!isMine) return;
+    const cast = spellCastEvent(result, attacker?.id ?? pcId, pcId);
+    if (cast) dispatchEncounterEvent(encounter.id, { ...cast, isSpentByPlayer: true });
     for (const roll of rollsOf({ ...result, targetName: target?.name ?? null })) {
       dispatchEncounterEvent(encounter.id, {
         t: "ROLL_RECORDED", actorId: attacker?.id ?? pcId, ...roll,
       });
     }
-    if (dealt > 0 && target) onDamage(target.id, dealt);
+    if (dealt > 0 && target) {
+      if (isHealing) dispatchEncounterEvent(encounter.id, { t: "HEAL_APPLIED", participantId: target.id, amount: dealt });
+      else onDamage(target.id, dealt);
+    }
+    // The player spent the slot on their own sheet. Fetch it, so an older copy is not saved over it.
+    if (cast?.slotLevel) void reloadFromCloud();
   };
 
   return (
@@ -84,9 +93,17 @@ function AttackCard({
             (d20: {result.attack.d20})
           </span>
         )}
+        {spell && spell.slotLevel > 0 && !result.isRepeat && (
+          <span className="text-sm text-combat-fg-muted">Level {spell.slotLevel} slot</span>
+        )}
+        {spell?.save && (
+          <span className="text-sm text-combat-fg-muted">
+            Save <b className="text-base text-combat-fg">{spell.save}</b>
+          </span>
+        )}
         {result.damage && (
           <span className="text-sm text-combat-fg-muted">
-            Damage <b className="font-mono text-lg text-combat-fg">{damage}</b>
+            {isHealing ? "Healing" : "Damage"} <b className="font-mono text-lg text-combat-fg">{damage}</b>
           </span>
         )}
         <Outcome outcome={outcome} ac={target?.ac ?? null} />
@@ -100,7 +117,7 @@ function AttackCard({
             onClick={() => settle(damage)}
             className="min-h-11 disabled:opacity-40"
           >
-            {isMiss ? `Apply ${damage} anyway` : `Apply ${damage}`}
+            {isMiss ? `Apply ${damage} anyway` : `${isHealing ? "Heal" : "Apply"} ${damage}`}
           </Button>
         )}
         {half > 0 && (
@@ -114,7 +131,7 @@ function AttackCard({
           onClick={() => settle(0)}
           className="min-h-11 disabled:opacity-40"
         >
-          No damage
+          {damage === 0 && !result.attack ? "Got it" : isHealing ? "No healing" : "No damage"}
         </Button>
       </div>
     </article>

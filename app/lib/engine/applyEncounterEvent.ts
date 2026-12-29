@@ -261,6 +261,18 @@ export function applyEncounterEvent(
         ),
       };
     }
+    case "SPELL_CAST": {
+      // The slot is on the character sheet, so the store spends it.
+      if (!event.concentration) return encounter;
+      return {
+        ...encounter,
+        participants: encounter.participants.map((participant) =>
+          participant.id === event.participantId
+            ? { ...participant, concentrating: true }
+            : participant
+        ),
+      };
+    }
     case "COMBAT_MODE_SET": {
       return {
         ...encounter,
