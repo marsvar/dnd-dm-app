@@ -80,6 +80,8 @@ export async function POST(req: NextRequest) {
         .from("pcs")
         .select("name, race:data->>race, class_name:data->>className, level:data->>level, visual:data->visual")
         .eq("id", result.invite.pc_id)
+        // This client bypasses row level security: never show a character from another campaign.
+        .eq("campaign_id", result.invite.campaign_id)
         .maybeSingle()
     : { data: null };
 
