@@ -1,4 +1,4 @@
-import type { AppState, CampaignMember, Encounter, EncounterBaseline, LogEntry, Note, Pc } from "../models/types";
+import type { AppState, CampaignMember, Encounter, EncounterBaseline } from "../models/types";
 import type { EncounterEvent } from "../engine/encounterEvents";
 import { applyEncounterEvent } from "../engine/applyEncounterEvent.ts";
 import { mapCampaignRows, type DbCampaignRow } from "../supabase/queries/campaigns.ts";
@@ -76,9 +76,18 @@ export function buildStateFromRows(input: BuildStateInput): AppState {
     eventsByEncounter.set(row.encounter_id, events);
   });
 
+  const statusBeforeEvents = new Map(
+    input.encounters.map((row) => [
+      row.id,
+      (row.baseline as Partial<EncounterBaseline> | null)?.status,
+    ])
+  );
   const encounters = encounterBaselines.map((baseline) => {
     const events = eventsByEncounter.get(baseline.id) ?? [];
-    return rebuildEncounterFromEvents(baseline, events);
+    // The row status describes the replayed result. The starting point needs its own,
+    // or undoing "complete encounter" after a reload would leave it completed.
+    const start = events.length ? { ...baseline, status: statusBeforeEvents.get(baseline.id) } : baseline;
+    return rebuildEncounterFromEvents(start, events);
   });
 
   const notes = mapNoteRows(input.notes);
