@@ -76,6 +76,13 @@ test("a cast spends the slot on the sheet and undo gives it back", () => {
   assert.equal(syncPcSpellSlot([pc], { ...cast, pcId: undefined }, 1)[0], pc);
 });
 
+test("a slot the player already spent is not spent again, but undo gives it back", () => {
+  const remote: EncounterEvent = { ...cast, isSpentByPlayer: true };
+  const spent = syncPcSpellSlot([pc], cast, 1);
+  assert.equal(syncPcSpellSlot(spent, remote, 1), spent);
+  assert.deepEqual(syncPcSpellSlot(spent, remote, -1), [pc]);
+});
+
 test("a spell without dice survives the trip to the DM, and a repeat is not cast again", () => {
   const shield: AttackResult = {
     mode: "digital", name: "Shield", targetId: null, targetName: null, attack: null, damage: null,

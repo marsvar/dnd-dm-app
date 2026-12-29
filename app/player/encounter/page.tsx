@@ -69,7 +69,7 @@ type ParticipantView = {
 
 export default function PlayerEncounterPage() {
   const { selectedPcId, campaignId } = usePlayerSession();
-  const { state, dispatchEncounterEvent, updatePc } = useAppStore();
+  const { state, dispatchEncounterEvent, updatePc, reloadFromCloud } = useAppStore();
   const { payload: snapshot, status, cues } = useCampaignPlayerView(campaignId);
   const encounters = state.encounters;
   const [pickedTab, setPickedTab] = useState<Tab | null>(null);
@@ -173,6 +173,13 @@ export default function PlayerEncounterPage() {
 
   const active = participantViews.find((p) => p.id === activeParticipantId) ?? null;
 
+  const isMyTurn = activeParticipantId !== null && me?.id === activeParticipantId;
+
+  // The DM may have changed the sheet since the last turn, such as giving a spell slot back.
+  useEffect(() => {
+    if (isMyTurn) void reloadFromCloud();
+  }, [isMyTurn, reloadFromCloud]);
+
   const realtimeStatus = snapshot || status === "loading" ? status : null;
 
   // Early returns must stay below every hook so hook order is stable when combat starts.
@@ -187,9 +194,6 @@ export default function PlayerEncounterPage() {
       </PlayerShell>
     );
   }
-
-  const isMyTurn =
-    activeParticipantId !== null && me?.id === activeParticipantId;
 
   // Enemies first. Only what the initiative list already shows, so never AC or enemy HP.
   const targets = sorted

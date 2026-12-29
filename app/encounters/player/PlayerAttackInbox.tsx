@@ -54,8 +54,8 @@ function AttackCard({
     const isMine = await take(id);
     setIsBusy(false);
     if (!isMine) return;
-    const cast = spellCastEvent(result, attacker?.id ?? pcId);
-    if (cast) dispatchEncounterEvent(encounter.id, cast);
+    const cast = spellCastEvent(result, attacker?.id ?? pcId, pcId);
+    if (cast) dispatchEncounterEvent(encounter.id, { ...cast, isSpentByPlayer: true });
     for (const roll of rollsOf({ ...result, targetName: target?.name ?? null })) {
       dispatchEncounterEvent(encounter.id, {
         t: "ROLL_RECORDED", actorId: attacker?.id ?? pcId, ...roll,

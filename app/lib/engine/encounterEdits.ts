@@ -100,6 +100,7 @@ export function syncPcDeathSaves(pcs: Pc[], before: Encounter, after: Encounter)
 /** Spends the slot of a cast spell on the character sheet, or gives it back with -1. */
 export function syncPcSpellSlot(pcs: Pc[], event: EncounterEvent | undefined, change: 1 | -1): Pc[] {
   if (event?.t !== "SPELL_CAST" || !event.pcId || event.slotLevel === 0) return pcs;
+  if (change === 1 && event.isSpentByPlayer) return pcs;
   return pcs.map((pc) =>
     pc.id === event.pcId
       ? {

@@ -787,6 +787,8 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
   );
 
   const undoEncounterEvent = useCallback((encounterId: string) => {
+    const last = stateRef.current.encounters.find((e) => e.id === encounterId)?.eventLog.at(-1);
+    const isRemoteCast = last?.t === "SPELL_CAST" && last.isSpentByPlayer === true;
     setState((prev) => {
       const encounter = prev.encounters.find((e) => e.id === encounterId);
       if (!encounter?.eventLog.length) return prev;
@@ -799,10 +801,16 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
         ...prev,
         encounters: prev.encounters.map((e) => (e.id === encounterId ? undone : e)),
         pcs: syncPcSpellSlot(
-          syncPcDeathSaves(prev.pcs, encounter, undone), encounter.eventLog.at(-1), -1
+          syncPcDeathSaves(prev.pcs, encounter, undone), isRemoteCast ? undefined : encounter.eventLog.at(-1), -1
         ),
       };
     });
+    // This device may not have seen the player's spent slot yet, so fetch it before giving it back.
+    if (isRemoteCast) {
+      void (cloudRef.current?.reload() ?? Promise.resolve()).then(() =>
+        setState((prev) => ({ ...prev, pcs: syncPcSpellSlot(prev.pcs, last, -1) }))
+      );
+    }
   }, []);
 
   const startEncounter = useCallback((encounterId: string) => {

@@ -55,8 +55,10 @@ export type EncounterEvent =
       /** 0 when no slot was used. */
       slotLevel: number;
       concentration: boolean;
-      /** Whose slot to spend. Left out when the player has already spent it. */
+      /** Whose slot was used. */
       pcId?: string;
+      /** The player spent the slot on their own device, so only undo changes the sheet. */
+      isSpentByPlayer?: boolean;
     }
   | {
       id: string;
