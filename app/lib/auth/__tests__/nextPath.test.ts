@@ -8,7 +8,7 @@ describe("nextPath", () => {
   });
 
   it("rejects targets on other origins", () => {
-    for (const bad of ["https://evil.test", "//evil.test", "/\\evil.test", "/\t/evil.test", "javascript:alert(1)", "", null]) {
+    for (const bad of ["https://evil.test", "//evil.test", "/\\evil.test", "/\t/evil.test", "/a/..//evil.test", "/.//evil.test", "javascript:alert(1)", "", null]) {
       assert.equal(safeNextPath(bad), null, String(bad));
     }
   });

@@ -5,7 +5,9 @@ export function safeNextPath(next: string | null | undefined): string | null {
   const base = "http://localhost";
   try {
     const url = new URL(next, base);
-    return url.origin === base ? `${url.pathname}${url.search}${url.hash}` : null;
+    // Normalizing can create a new "//host", as in "/a/..//host".
+    if (url.origin !== base || url.pathname.startsWith("//")) return null;
+    return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return null;
   }
