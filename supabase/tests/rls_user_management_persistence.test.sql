@@ -96,12 +96,15 @@ exception when others then
   insert into test_results values ('player_insert_log_denied', sqlstate = '42501');
 end$$;
 
-insert into public.pcs (id, campaign_id, name, data, created_by)
-values (current_setting('tests.pc_id')::uuid, current_setting('tests.campaign_id')::uuid, 'Player PC', '{}'::jsonb, current_setting('tests.player_id')::uuid);
-
-insert into test_results
-select 'player_can_insert_pc',
-  (select count(*) from public.pcs where id = current_setting('tests.pc_id')::uuid) = 1;
+-- Players add characters through create_invite_pc on the server, never directly.
+do $$
+begin
+  insert into public.pcs (id, campaign_id, name, data, created_by)
+  values (current_setting('tests.pc_id')::uuid, current_setting('tests.campaign_id')::uuid, 'Player PC', '{}'::jsonb, current_setting('tests.player_id')::uuid);
+  insert into test_results values ('player_insert_pc_denied', false);
+exception when others then
+  insert into test_results values ('player_insert_pc_denied', sqlstate = '42501');
+end$$;
 
 do $$
 begin
@@ -120,13 +123,6 @@ begin
 exception when others then
   insert into test_results values ('player_insert_other_campaign_denied', sqlstate = '42501');
 end$$;
-
-insert into public.pc_assignments (pc_id, user_id, campaign_id)
-values (current_setting('tests.pc_id')::uuid, current_setting('tests.player_id')::uuid, current_setting('tests.campaign_id')::uuid);
-
-insert into test_results
-select 'player_can_self_assign',
-  (select count(*) from public.pc_assignments where pc_id = current_setting('tests.pc_id')::uuid) = 1;
 
 do $$
 begin
@@ -153,6 +149,13 @@ select 'player_role_update_denied',
 select set_config('request.jwt.claim.sub', current_setting('tests.dm_id'), true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
 set local role authenticated;
+
+insert into public.pc_assignments (pc_id, user_id, campaign_id)
+values (current_setting('tests.dm_pc_id')::uuid, current_setting('tests.player_id')::uuid, current_setting('tests.campaign_id')::uuid);
+
+insert into test_results
+select 'dm_can_assign',
+  (select count(*) from public.pc_assignments where user_id = current_setting('tests.player_id')::uuid) = 1;
 
 delete from public.campaign_members
 where campaign_id = current_setting('tests.campaign_id')::uuid

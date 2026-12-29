@@ -88,7 +88,12 @@ export const LinkButton = ({
   variant?: keyof typeof buttonVariants;
   children: ReactNode;
 }) => (
-  <Link href={href} className={cn(buttonBase, buttonVariants[variant], className)}>
+  <Link
+    href={href}
+    className={cn(buttonBase, buttonVariants[variant], className)}
+    // The global `a { color: inherit }` beats utility classes.
+    style={variant === "primary" ? { color: "var(--on-accent)" } : undefined}
+  >
     {children}
   </Link>
 );

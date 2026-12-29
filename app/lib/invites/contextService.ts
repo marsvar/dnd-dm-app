@@ -31,6 +31,8 @@ export type CampaignInviteRow = {
   accepted_by_user_id: string | null;
   accepted_at: string | null;
   updated_at: string;
+  /** The character this invite hands over, if any. */
+  pc_id: string | null;
 };
 
 export type ExchangeResult =
@@ -140,7 +142,7 @@ export async function reserveInvite(
     .from("campaign_invites")
     .update({ reserved_for_user_id: userId, updated_at: now.toISOString() })
     .eq("id", invite.id)
-    .select("id, campaign_id, role, token, expires_at, created_by, target_email, status, reserved_for_user_id, accepted_by_user_id, accepted_at, updated_at")
+    .select("id, campaign_id, role, token, expires_at, created_by, target_email, status, reserved_for_user_id, accepted_by_user_id, accepted_at, updated_at, pc_id")
     .maybeSingle();
 
   return (updated ?? invite) as CampaignInviteRow;
@@ -155,7 +157,7 @@ export async function exchangeToken(
 ): Promise<ExchangeResult> {
   const { data: invite, error } = await supabase
     .from("campaign_invites")
-    .select("id, campaign_id, role, token, expires_at, created_by, target_email, status, reserved_for_user_id, accepted_by_user_id, accepted_at, updated_at")
+    .select("id, campaign_id, role, token, expires_at, created_by, target_email, status, reserved_for_user_id, accepted_by_user_id, accepted_at, updated_at, pc_id")
     .eq("token", token)
     .maybeSingle();
 

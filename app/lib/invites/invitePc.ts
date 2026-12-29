@@ -13,9 +13,8 @@ import {
  */
 export function buildInvitePc(payload: Record<string, unknown>): Omit<Pc, "id"> {
   const input = { ...payload } as Partial<Pc>;
-  // Row id, DM PIN and sync mode are not the player's to set.
+  // Row id and sync mode are not the player's to set.
   delete input.id;
-  delete input.pin;
   delete input.persistToCloud;
 
   const level = Math.min(20, Math.max(1, Math.trunc(Number(input.level)) || 1));

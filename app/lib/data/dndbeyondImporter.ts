@@ -518,6 +518,5 @@ export function mapDndBeyondCharacter(raw: any): Omit<Pc, "id"> {
     ideals: (traits.ideals as string) ?? "",
     bonds: (traits.bonds as string) ?? "",
     flaws: (traits.flaws as string) ?? "",
-    pin: null,
   };
 }

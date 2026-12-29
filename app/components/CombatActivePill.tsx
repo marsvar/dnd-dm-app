@@ -3,25 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAppStore } from "../lib/store/appStore";
-import { useRoleStore } from "../lib/store/roleStore";
 import { shouldShowCombatActivePill } from "../lib/engine/combatUi";
+import { getRunningEncounter } from "../lib/engine/encounterSelectors";
 
 export const CombatActivePill = () => {
   const { state } = useAppStore();
-  const { activeRole } = useRoleStore();
   const pathname = usePathname();
 
-  const runningEncounter = state.encounters.find((e) => e.isRunning) ?? null;
-  if (
-    !shouldShowCombatActivePill({
-      pathname,
-      activeRole,
-      hasRunning: Boolean(runningEncounter),
-    })
-  ) {
-    return null;
-  }
-  if (!runningEncounter) return null;
+  const runningEncounter = getRunningEncounter(state.encounters, state.activeCampaignId);
+  if (!runningEncounter || !shouldShowCombatActivePill(pathname, true)) return null;
 
   const activeParticipant = runningEncounter.participants.find(
     (p) => p.id === runningEncounter.activeParticipantId

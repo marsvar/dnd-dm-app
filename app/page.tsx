@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Skull, Users, Swords, ScrollText, ChevronRight, Flame, Shield } from "lucide-react";
 import { Button, Card, Dialog, DialogClose, DialogContent, DialogTitle, LinkButton, PageShell } from "./components/ui";
+import { getPartyPcs } from "./lib/engine/campaignSelectors";
 import { useAppStore } from "./lib/store/appStore";
 import { cn } from "./components/ui";
 
@@ -115,15 +116,20 @@ export default function Home() {
   const { state, resetState } = useAppStore();
   const [isResetOpen, setIsResetOpen] = useState(false);
 
-  const activeEncounter = useMemo(
-    () => state.encounters.find((e) => e.status !== "completed") ?? null,
-    [state.encounters]
+  // Only what belongs to the open campaign.
+  const campaignId = state.activeCampaignId;
+  const encounters = useMemo(
+    () => state.encounters.filter((e) => e.campaignId === campaignId),
+    [state.encounters, campaignId]
   );
-
-  const runningEncounter = useMemo(
-    () => state.encounters.find((e) => e.isRunning) ?? null,
-    [state.encounters]
+  const party = useMemo(() => getPartyPcs(state, campaignId), [state, campaignId]);
+  const notes = useMemo(
+    () => state.notes.filter((n) => n.campaignId === campaignId),
+    [state.notes, campaignId]
   );
+  const runningEncounter = encounters.find((e) => e.isRunning) ?? null;
+  const activeEncounter =
+    runningEncounter ?? encounters.find((e) => e.status !== "completed") ?? null;
 
   const activeParticipants = activeEncounter?.participants.length ?? 0;
 
@@ -166,10 +172,10 @@ export default function Home() {
             Campaign Pulse
           </p>
           <div className="grid grid-cols-2 gap-3">
-            <StatTile icon={Swords} label="Encounters" value={state.encounters.length} href="/encounters" />
-            <StatTile icon={Users} label="Party" value={state.pcs.length} href="/pcs" />
+            <StatTile icon={Swords} label="Encounters" value={encounters.length} href="/encounters" />
+            <StatTile icon={Users} label="Party" value={party.length} href="/pcs" />
             <StatTile icon={Skull} label="Monsters" value={state.monsters.length} href="/bestiary" />
-            <StatTile icon={ScrollText} label="Notes" value={state.notes.length} href="/notes" />
+            <StatTile icon={ScrollText} label="Notes" value={notes.length} href="/notes" />
           </div>
         </div>
       </section>
@@ -251,8 +257,8 @@ export default function Home() {
             icon={Swords}
             title="Encounter Tracker"
             description="Build initiatives, roll HP, track rounds, conditions, and combatants from prep to final blow."
-            stat={state.encounters.length}
-            statLabel={state.encounters.length === 1 ? "encounter" : "encounters"}
+            stat={encounters.length}
+            statLabel={encounters.length === 1 ? "encounter" : "encounters"}
             href="/encounters"
             primary
           />
@@ -260,8 +266,8 @@ export default function Home() {
             icon={Users}
             title="Party Tracker"
             description="AC, HP, inspiration, passive perception, death saves — every stat across the whole table."
-            stat={state.pcs.length}
-            statLabel={state.pcs.length === 1 ? "character" : "characters"}
+            stat={party.length}
+            statLabel={party.length === 1 ? "character" : "characters"}
             href="/pcs"
           />
           <CommandCard
@@ -276,8 +282,8 @@ export default function Home() {
             icon={ScrollText}
             title="Notes &amp; Log"
             description="Session notes, plot threads, and a turn-by-turn combat log of every memorable moment."
-            stat={state.notes.length}
-            statLabel={state.notes.length === 1 ? "note" : "notes"}
+            stat={notes.length}
+            statLabel={notes.length === 1 ? "note" : "notes"}
             href="/notes"
           />
         </div>

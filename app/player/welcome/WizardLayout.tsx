@@ -4,7 +4,8 @@ import { ChevronLeft } from "lucide-react";
 import { Button, Card, cn } from "../../components/ui";
 
 type WizardLayoutProps = {
-  step: number;
+  /** Leave out when there is only one step. */
+  step?: number;
   title: string;
   subtitle?: string;
   showBack?: boolean;
@@ -40,12 +41,14 @@ export default function WizardLayout({
             ) : (
               <div className="h-9" />
             )}
-            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">
-              Step {step} of 3
-            </div>
+            {step !== undefined && (
+              <div className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">
+                Step {step} of 3
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3" aria-label="Onboarding steps">
+          {step !== undefined && <div className="flex flex-wrap items-center gap-3" aria-label="Onboarding steps">
             {steps.map((label, index) => {
               const stepNumber = index + 1;
               const isActive = stepNumber === step;
@@ -83,7 +86,7 @@ export default function WizardLayout({
                 </div>
               );
             })}
-          </div>
+          </div>}
 
           <div className="space-y-2">
             <h1 className="text-2xl font-semibold text-foreground sm:text-3xl">{title}</h1>

@@ -1,13 +1,9 @@
 "use client";
 
 /**
- * /campaigns — Campaign management page.
- *
- * DM can:
- *  - Create campaigns (name + optional description)
- *  - Rename / delete campaigns
- *  - Set the active campaign (scopes encounters, notes, log)
- *  - Manage each campaign's party (add / remove PCs)
+ * /campaigns — every campaign you are in, split by your role there. Opening one
+ * decides whether you see the DM pages or the player pages. Campaigns you lead can
+ * also be renamed, deleted and given a party here.
  */
 
 import { useMemo, useState } from "react";
@@ -19,76 +15,14 @@ import {
   Pill,
   SectionTitle,
   Textarea,
-  cn,
 } from "../components/ui";
 import { useAppStore } from "../lib/store/appStore";
+import { isCloudPending } from "../lib/store/cloudSync";
+import { useOpenCampaign } from "../lib/store/useOpenCampaign";
+import { getPartyPcs, groupCampaigns } from "../lib/engine/campaignSelectors";
 import { ParticipantAvatar } from "../components/ParticipantAvatar";
-import { CheckCircle, Moon, Sunset, Trash2, UserPlus, Users } from "lucide-react";
+import { Moon, Sunset, Trash2, Users } from "lucide-react";
 import { applyLongRest, applyShortRest } from "../lib/engine/pcEngine";
-
-// ---------------------------------------------------------------------------
-// Sub-component: create and copy a player invite link
-// ---------------------------------------------------------------------------
-function InvitePlayerSection({ campaignId }: { campaignId: string }) {
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
-  const [status, setStatus] = useState<"idle" | "creating" | "copied">("idle");
-  const [error, setError] = useState<string | null>(null);
-
-  const copy = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      setStatus("copied");
-    } catch {
-      // Clipboard can be blocked; the link stays visible for manual copy.
-      setStatus("idle");
-    }
-  };
-
-  const createInvite = async () => {
-    setStatus("creating");
-    setError(null);
-    setInviteUrl(null);
-    try {
-      const res = await fetch("/api/invites/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campaignId, role: "player" }),
-      });
-      if (!res.ok) {
-        throw new Error(
-          res.status === 403
-            ? "This campaign isn't saved to the cloud yet. Wait a moment and try again."
-            : "Could not create the invite link. Try again."
-        );
-      }
-      const data = (await res.json()) as { inviteUrl: string };
-      setInviteUrl(data.inviteUrl);
-      await copy(data.inviteUrl);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the invite link.");
-      setStatus("idle");
-    }
-  };
-
-  return (
-    <div className="space-y-2 border-t border-black/10 pt-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="outline" onClick={createInvite} disabled={status === "creating"}>
-          <UserPlus size={14} />
-          <span className="ml-1.5">{status === "creating" ? "Creating…" : "Invite player"}</span>
-        </Button>
-        <p className="text-xs text-muted">One link per player. Valid for 7 days.</p>
-      </div>
-      {inviteUrl && (
-        <div className="flex items-center gap-2">
-          <Input readOnly value={inviteUrl} aria-label="Invite link" onFocus={(e) => e.target.select()} />
-          <Button onClick={() => copy(inviteUrl)}>{status === "copied" ? "Copied" : "Copy"}</Button>
-        </div>
-      )}
-      {error && <p role="alert" className="text-sm text-accent">{error}</p>}
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Sub-component: party management for a single campaign
@@ -107,7 +41,12 @@ function CampaignPartySection({ campaignId }: { campaignId: string }) {
   );
 
   const members = state.pcs.filter((pc) => memberPcIds.has(pc.id));
-  const nonMembers = state.pcs.filter((pc) => !memberPcIds.has(pc.id));
+  // Never a character of yours from a campaign someone else leads.
+  const played = new Set(groupCampaigns(state.campaigns).played.map((c) => c.id));
+  const playedPcIds = new Set(
+    state.campaignMembers.filter((m) => played.has(m.campaignId)).map((m) => m.pcId)
+  );
+  const nonMembers = state.pcs.filter((pc) => !memberPcIds.has(pc.id) && !playedPcIds.has(pc.id));
 
   return (
     <div className="mt-4 space-y-3">
@@ -162,8 +101,6 @@ function CampaignPartySection({ campaignId }: { campaignId: string }) {
         </div>
       )}
 
-      <InvitePlayerSection campaignId={campaignId} />
-
       {members.length > 0 && (
         <div className="pt-2 border-t border-black/10 flex flex-wrap gap-2">
           <p className="w-full text-xs uppercase tracking-[0.25em] text-muted">Rest party</p>
@@ -201,8 +138,9 @@ function CampaignPartySection({ campaignId }: { campaignId: string }) {
 // Main page
 // ---------------------------------------------------------------------------
 export default function CampaignsPage() {
-  const { state, addCampaign, updateCampaign, deleteCampaign, setActiveCampaign } =
-    useAppStore();
+  const { state, cloudStatus, addCampaign, updateCampaign, deleteCampaign } = useAppStore();
+  const openCampaign = useOpenCampaign();
+  const { led, played } = groupCampaigns(state.campaigns);
 
   const [form, setForm] = useState({ name: "", description: "" });
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -246,17 +184,21 @@ export default function CampaignsPage() {
     <PageShell>
       <SectionTitle
         title="Campaigns"
-        subtitle="Organise your sessions. The active campaign scopes encounters, notes, and log."
+        subtitle="Open one to continue. You are the DM in the campaigns you lead and a player in the rest."
       />
 
-      {/* --- Campaign list --- */}
-      <div className="space-y-4">
-        {state.campaigns.length === 0 && (
-          <p className="text-sm text-muted">No campaigns yet. Create one below.</p>
-        )}
+      {state.campaigns.length === 0 && (
+        <p className="text-sm text-muted">
+          {isCloudPending(cloudStatus)
+            ? "Loading your campaigns…"
+            : "No campaigns yet. Create one below, or open the invite link from your DM to join theirs."}
+        </p>
+      )}
 
-        {state.campaigns.map((campaign) => {
-          const isActive = state.activeCampaignId === campaign.id;
+      {/* --- Campaigns you lead --- */}
+      {led.length > 0 && <section className="space-y-4" aria-labelledby="led-heading">
+        <h2 id="led-heading" className="text-xl font-semibold text-foreground">Campaigns you lead</h2>
+        {led.map((campaign) => {
           const isEditing = editingId === campaign.id;
           const isExpanded = expandedId === campaign.id;
           const encounterCount = encountersByCampaign[campaign.id] ?? 0;
@@ -264,10 +206,7 @@ export default function CampaignsPage() {
           return (
             <Card
               key={campaign.id}
-              className={cn(
-                "space-y-2 transition-all",
-                isActive && "border-accent shadow-[0_0_0_2px_var(--accent)]"
-              )}
+              className="space-y-2"
             >
               {isEditing ? (
                 /* ---- Edit mode ---- */
@@ -302,18 +241,13 @@ export default function CampaignsPage() {
               ) : (
                 /* ---- View mode ---- */
                 <>
-                  <div className="flex items-start gap-3">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-lg font-semibold text-foreground">
                           {campaign.name}
                         </h3>
-                        {isActive && (
-                          <span className="flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-xs font-semibold text-accent">
-                            <CheckCircle size={11} />
-                            Active
-                          </span>
-                        )}
+                        <Pill label="DM" tone="accent" />
                         {encounterCount > 0 && (
                           <Pill label={`${encounterCount} encounter${encounterCount !== 1 ? "s" : ""}`} />
                         )}
@@ -327,11 +261,9 @@ export default function CampaignsPage() {
                     </div>
 
                     <div className="flex shrink-0 flex-wrap gap-2">
-                      {!isActive && (
-                        <Button onClick={() => setActiveCampaign(campaign.id)}>
-                          Set Active
-                        </Button>
-                      )}
+                      <Button onClick={() => openCampaign(campaign)} aria-label={`Open ${campaign.name}`}>
+                        Open
+                      </Button>
                       <Button variant="ghost" onClick={() => handleStartEdit(campaign.id)}>
                         Rename
                       </Button>
@@ -370,7 +302,36 @@ export default function CampaignsPage() {
             </Card>
           );
         })}
-      </div>
+      </section>}
+
+      {/* --- Campaigns you play in --- */}
+      {played.length > 0 && <section className="space-y-4" aria-labelledby="played-heading">
+        <h2 id="played-heading" className="text-xl font-semibold text-foreground">Campaigns you play in</h2>
+        {played.map((campaign) => {
+          const characters = getPartyPcs(state, campaign.id);
+          return (
+            <Card key={campaign.id} className="flex flex-wrap items-center gap-3">
+              <div className="min-w-0 flex-1 basis-60">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-lg font-semibold text-foreground">{campaign.name}</h3>
+                  <Pill label="Player" />
+                </div>
+                {campaign.description && (
+                  <p className="mt-0.5 text-sm text-muted">{campaign.description}</p>
+                )}
+                <p className="mt-0.5 text-sm text-muted">
+                  {characters.length > 0
+                    ? `You play ${characters.map((pc) => pc.name).join(", ")}`
+                    : "You have no character here yet"}
+                </p>
+              </div>
+              <Button onClick={() => openCampaign(campaign)} aria-label={`Open ${campaign.name}`}>
+                Open
+              </Button>
+            </Card>
+          );
+        })}
+      </section>}
 
       {/* --- Create form --- */}
       <Card className="space-y-4">

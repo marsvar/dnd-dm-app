@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { Menu, X, Swords, LogOut, Shield, Link2, Cloud, CloudOff } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Menu, X, LogOut, Eye, Cloud, CloudOff } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
+import { CampaignSwitcher } from "./CampaignSwitcher";
 import { cn } from "./ui";
 import { useAppStore } from "../lib/store/appStore";
 import type { CloudStatus } from "../lib/store/cloudSync";
-import { useRoleStore } from "../lib/store/roleStore";
+import { usePlayerSession } from "../lib/store/usePlayerSession";
+import { getOpenLedCampaign, isLedCampaign } from "../lib/engine/campaignSelectors";
+import { getRouteMode } from "../lib/auth/routeMode";
 import { createSupabaseClient } from "../lib/supabase/client";
 
 const primaryLinks = [
@@ -17,7 +20,6 @@ const primaryLinks = [
 
 const secondaryLinks = [
   { href: "/bestiary", label: "Bestiary" },
-  { href: "/campaigns", label: "Campaigns" },
   { href: "/notes", label: "Notes" },
   { href: "/log", label: "Log" },
 ];
@@ -62,25 +64,21 @@ const CloudStatusBadge = ({ status, onRetry }: { status: CloudStatus; onRetry: (
   );
 };
 
+const plainButtonClass =
+  "flex items-center gap-1.5 whitespace-nowrap rounded-full border border-black/10 px-3 py-1 text-sm font-medium text-muted transition-colors hover:border-accent hover:text-accent";
+const menuItemClass =
+  "flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition-colors hover:bg-surface-strong hover:text-foreground";
+
 export const Nav = () => {
   const [open, setOpen] = useState(false);
   const [displayName, setDisplayName] = useState<string | null>(null);
-  const [dmUserId, setDmUserId] = useState<string | null>(null);
-  const [playerLinkCopied, setPlayerLinkCopied] = useState(false);
   const { state, cloudStatus, retryCloudSync } = useAppStore();
-  const { activeRole, clearRole } = useRoleStore();
+  const { campaignId: playerCampaignId, openPlayerCampaign, clearSession } = usePlayerSession();
   const router = useRouter();
   const pathname = usePathname();
+  const mode = getRouteMode(pathname);
 
-  const isActivePath = (href: string) => {
-    if (href === "/") return pathname === "/";
-    return pathname === href || pathname.startsWith(href + "/");
-  };
-
-  const activeCampaign =
-    state.activeCampaignId
-      ? state.campaigns.find((c) => c.id === state.activeCampaignId) ?? null
-      : null;
+  const isActivePath = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
   // Keep display name in sync with auth state changes.
   useEffect(() => {
@@ -88,249 +86,179 @@ export const Nav = () => {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) {
-        setDisplayName(
-          session.user.user_metadata?.display_name ?? session.user.email ?? null
-        );
-        setDmUserId(session.user.id);
-      } else {
-        setDisplayName(null);
-        setDmUserId(null);
-      }
+      setDisplayName(
+        session?.user ? (session.user.user_metadata?.display_name ?? session.user.email ?? null) : null
+      );
     });
     return () => subscription.unsubscribe();
   }, []);
 
-  const handleSwitchRole = () => {
-    clearRole();
-    router.push("/select-role");
+  const signedIn = displayName !== null;
+  const isDm = signedIn && mode === "dm";
+  const current =
+    mode === "dm"
+      ? getOpenLedCampaign(state)
+      : mode === "player"
+        ? (state.campaigns.find((c) => c.id === playerCampaignId) ?? null)
+        : null;
+  // A DM can look at their own campaign the way the players see it.
+  const isPreview = mode === "player" && current !== null && isLedCampaign(current);
+  const roleLabel = mode === "dm" ? "DM" : isPreview ? "Player view" : "Player";
+  const homeHref = mode === "dm" ? "/" : mode === "player" ? "/player" : "/start";
+
+  const openPlayerView = () => {
+    if (!current) return;
+    setOpen(false);
+    openPlayerCampaign(current.id);
+    router.push("/player");
   };
 
-  // Copy the player join link to the clipboard. The link embeds the DM's userId
-  // so players on any device can connect to this game without their own account.
-  const handleCopyPlayerLink = useCallback(() => {
-    if (!dmUserId || typeof window === "undefined") return;
-    const url = `${window.location.origin}/player?u=${dmUserId}`;
-    navigator.clipboard.writeText(url).catch(() => {
-      // Clipboard API not available — silent fail (link can be shared another way)
-    });
-    setPlayerLinkCopied(true);
-    setTimeout(() => setPlayerLinkCopied(false), 2500);
-  }, [dmUserId]);
-
   const handleSignOut = async () => {
+    setOpen(false);
     await createSupabaseClient().auth.signOut();
-    clearRole();
+    clearSession();
     router.push("/login");
   };
 
   return (
     <header className="sticky top-0 z-10 border-b border-black/10 bg-surface/80 backdrop-blur">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-4 sm:px-8">
-        {/* Wordmark */}
-        <div className="flex items-center gap-3">
-        <div className="flex flex-col">
+      <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-6 py-4 sm:px-8">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex items-center gap-3">
-            <span className="whitespace-nowrap text-xs uppercase tracking-[0.3em] text-muted">
-              {activeRole === "dm" ? "DM Toolkit" : activeRole === "player" ? "Player View" : "D&D 5e Assistant"}
-            </span>
-            <CloudStatusBadge status={cloudStatus} onRetry={retryCloudSync} />
-          </div>
-          <Link href={activeRole === "dm" ? "/" : activeRole === "player" ? "/player" : "/select-role"}>
-          <span className="flex items-center gap-2">
-            <span className="text-xl font-semibold text-foreground" style={{ fontFamily: "var(--font-display), serif", letterSpacing: "0.01em" }}>
+            <Link
+              href={homeHref}
+              className="whitespace-nowrap text-xl font-semibold text-foreground"
+              style={{ fontFamily: "var(--font-display), serif", letterSpacing: "0.01em" }}
+            >
               Vault of Encounters
-            </span>
-            {activeCampaign && activeRole === "dm" && (
-              <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[0.65rem] font-medium text-accent truncate max-w-[10rem]">
-                {activeCampaign.name}
-              </span>
+            </Link>
+            {(cloudStatus.kind !== "needs-campaign" || isDm) && (
+              <CloudStatusBadge status={cloudStatus} onRetry={retryCloudSync} />
             )}
-          </span>
-          </Link>
-        </div>
+          </div>
+          {signedIn && mode !== "public" && (
+            <div className="flex min-w-0">
+              <CampaignSwitcher current={current} roleLabel={roleLabel} />
+            </div>
+          )}
         </div>
 
-        {/* Desktop nav — DM only */}
-        {activeRole === "dm" && (
-          <nav className="hidden items-center gap-2 text-sm md:flex">
-            {/* Primary links — filled pill */}
-            {primaryLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={isActivePath(link.href) ? "page" : undefined}
-                className={cn(
-                  "rounded-full px-3.5 py-1.5 font-semibold transition-colors",
-                  isActivePath(link.href)
-                    ? "bg-accent/15 text-accent ring-1 ring-accent/25"
-                    : "bg-foreground/10 text-foreground hover:bg-foreground/15"
-                )}
-              >
-                {link.label}
-              </Link>
-            ))}
-            {/* Divider */}
-            <span className="mx-1 h-5 w-px bg-black/10" aria-hidden />
-            {/* Secondary links — plain text */}
-            {secondaryLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                aria-current={isActivePath(link.href) ? "page" : undefined}
-                className={cn(
-                  "px-2 py-1 text-xs transition-colors hover:text-accent",
-                  isActivePath(link.href)
-                    ? "text-accent underline underline-offset-4 decoration-accent/50"
-                    : "text-muted"
-                )}
-              >
-                {link.label}
-              </Link>
-            ))}
-            {/* Player link + auth buttons */}
-            {dmUserId && (
-              <button
-                type="button"
-                onClick={handleCopyPlayerLink}
-                className="ml-1 flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1 text-sm font-medium text-muted transition-colors hover:border-accent hover:text-accent"
-                title="Copy player join link"
-              >
-                <Link2 size={13} />
-                {playerLinkCopied ? "Copied!" : "Player Link"}
-              </button>
+        {/* Desktop */}
+        {signedIn && (
+          <nav className="hidden items-center gap-2 text-sm lg:flex">
+            {isDm && (
+              <>
+                {primaryLinks.map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    aria-current={isActivePath(link.href) ? "page" : undefined}
+                    className={cn(
+                      "rounded-full px-3.5 py-1.5 font-semibold transition-colors",
+                      isActivePath(link.href)
+                        ? "bg-accent/15 text-accent ring-1 ring-accent/25"
+                        : "bg-foreground/10 text-foreground hover:bg-foreground/15"
+                    )}
+                  >
+                    {link.label}
+                  </Link>
+                ))}
+                <span className="mx-1 h-5 w-px bg-black/10" aria-hidden />
+                {secondaryLinks.map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    aria-current={isActivePath(link.href) ? "page" : undefined}
+                    className={cn(
+                      "px-2 py-1 text-xs transition-colors hover:text-accent",
+                      isActivePath(link.href)
+                        ? "text-accent underline underline-offset-4 decoration-accent/50"
+                        : "text-muted"
+                    )}
+                  >
+                    {link.label}
+                  </Link>
+                ))}
+                <button type="button" onClick={openPlayerView} className={cn(plainButtonClass, "ml-1")}>
+                  <Eye size={13} aria-hidden />
+                  Player view
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              onClick={handleSwitchRole}
-              className="flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1 text-sm font-medium text-muted transition-colors hover:border-accent hover:text-accent"
-            >
-              <Swords size={13} />
-              Switch Role
-            </button>
-            <span className="mx-0.5 h-5 w-px bg-black/10" aria-hidden />
+            {isPreview && (
+              <Link href="/" className={plainButtonClass}>
+                Back to DM pages
+              </Link>
+            )}
             <button
               type="button"
               onClick={handleSignOut}
-              className="flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1 text-sm font-medium text-muted/70 transition-colors hover:border-accent hover:text-accent"
+              aria-label={`Sign out ${displayName}`}
+              className={plainButtonClass}
             >
-              <LogOut size={13} />
-              {displayName ?? "Sign out"}
+              <LogOut size={13} aria-hidden />
+              <span className="max-w-[10rem] truncate">{displayName}</span>
             </button>
           </nav>
         )}
 
-        {/* Desktop nav — Player or no role */}
-        {activeRole !== "dm" && (
-          <nav className="hidden items-center gap-3 md:flex">
-            {activeRole === "player" && (
-              <span className="flex items-center gap-1.5 rounded-full bg-accent/10 px-3 py-1 text-xs font-semibold text-accent">
-                Player Mode
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={handleSwitchRole}
-              className="flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1 text-sm font-medium text-muted transition-colors hover:border-accent hover:text-accent"
-            >
-              <Shield size={13} />
-              {activeRole === "player" ? "Switch Role" : "Choose Role"}
-            </button>
-            {displayName && (
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1 text-sm font-medium text-muted transition-colors hover:border-accent hover:text-accent"
-              >
-                <LogOut size={13} />
-                Sign out
-              </button>
-            )}
-          </nav>
-        )}
-
-        {/* Mobile controls */}
-        <div className="flex items-center gap-3 md:hidden">
+        {/* Mobile and tablet */}
+        {signedIn && (
           <button
             type="button"
-            onClick={handleSwitchRole}
-            className="flex items-center gap-1 rounded-full border border-black/10 px-3 py-1.5 text-xs font-medium text-muted"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-black/10 text-foreground transition-colors hover:border-accent hover:text-accent lg:hidden"
           >
-            <LogOut size={12} />
-            {activeRole === "dm" ? "Switch Role" : "Roles"}
+            {open ? <X size={18} /> : <Menu size={18} />}
           </button>
-          {activeRole === "dm" && (
-            <button
-              type="button"
-              aria-label={open ? "Close menu" : "Open menu"}
-              aria-expanded={open}
-              onClick={() => setOpen((v) => !v)}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-black/10 text-foreground transition-colors hover:border-accent hover:text-accent"
-            >
-              {open ? <X size={18} /> : <Menu size={18} />}
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
-      {/* Mobile dropdown — DM only */}
-      {open && activeRole === "dm" && (
-        <nav className="border-t border-black/10 bg-surface px-6 pb-4 pt-3 md:hidden">
+      {open && signedIn && (
+        <nav className="border-t border-black/10 bg-surface px-6 pb-4 pt-3 lg:hidden">
           <ul className="flex flex-col gap-1">
-            {/* Primary links */}
-            {primaryLinks.map((link) => (
-              <li key={link.href}>
-                <Link
-                  href={link.href}
-                  onClick={() => setOpen(false)}
-                  aria-current={isActivePath(link.href) ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors hover:bg-surface-strong hover:text-foreground",
-                    isActivePath(link.href)
-                      ? "bg-surface-strong text-accent"
-                      : "text-foreground"
-                  )}
-                >
-                  {link.label}
-                </Link>
-              </li>
-            ))}
-            {/* Secondary links */}
-            {secondaryLinks.map((link) => (
-              <li key={link.href}>
-                <Link
-                  href={link.href}
-                  onClick={() => setOpen(false)}
-                  aria-current={isActivePath(link.href) ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition-colors hover:bg-surface-strong hover:text-foreground",
-                    isActivePath(link.href)
-                      ? "text-accent"
-                      : "text-muted"
-                  )}
-                >
-                  {link.label}
-                </Link>
-              </li>
-            ))}
-            <li className="mt-2 border-t border-black/10 pt-2">
-              {dmUserId && (
-                <button
-                  type="button"
-                  onClick={() => { setOpen(false); handleCopyPlayerLink(); }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium text-muted transition-colors hover:bg-surface-strong hover:text-foreground"
-                >
-                  <Link2 size={15} />
-                  {playerLinkCopied ? "Copied!" : "Copy Player Link"}
+            {isDm &&
+              [...primaryLinks, ...secondaryLinks].map((link, index) => (
+                <li key={link.href}>
+                  <Link
+                    href={link.href}
+                    onClick={() => setOpen(false)}
+                    aria-current={isActivePath(link.href) ? "page" : undefined}
+                    className={cn(
+                      menuItemClass,
+                      index < primaryLinks.length && "font-semibold",
+                      isActivePath(link.href)
+                        ? "bg-surface-strong text-accent"
+                        : index < primaryLinks.length
+                          ? "text-foreground"
+                          : "text-muted"
+                    )}
+                  >
+                    {link.label}
+                  </Link>
+                </li>
+              ))}
+            {isDm && (
+              <li>
+                <button type="button" onClick={openPlayerView} className={cn(menuItemClass, "text-muted")}>
+                  <Eye size={15} aria-hidden />
+                  Player view
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => { setOpen(false); handleSwitchRole(); }}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-muted transition-colors hover:bg-surface-strong hover:text-foreground"
-              >
-                <Swords size={15} />
-                Switch Role
+              </li>
+            )}
+            {isPreview && (
+              <li>
+                <Link href="/" onClick={() => setOpen(false)} className={cn(menuItemClass, "text-foreground")}>
+                  Back to DM pages
+                </Link>
+              </li>
+            )}
+            <li>
+              <button type="button" onClick={handleSignOut} className={cn(menuItemClass, "text-muted")}>
+                <LogOut size={15} aria-hidden />
+                <span className="truncate">Sign out {displayName}</span>
               </button>
             </li>
           </ul>

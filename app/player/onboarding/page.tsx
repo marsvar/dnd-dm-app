@@ -6,6 +6,8 @@ import WizardLayout from "../welcome/WizardLayout";
 import { clearActionId, getActionId } from "../welcome/actionId";
 import { Button, Card, FieldLabel, Input, Select } from "../../components/ui";
 import { useAppStore } from "../../lib/store/appStore";
+import { usePlayerSession } from "../../lib/store/usePlayerSession";
+import { groupCampaigns } from "../../lib/engine/campaignSelectors";
 
 type CreateResponse = {
   pcId: string | null;
@@ -19,9 +21,11 @@ const openMyPcs = () => window.location.assign("/player");
 export default function PlayerOnboardingPage() {
   const router = useRouter();
   const { state } = useAppStore();
-  const campaigns = state.campaigns;
+  const { campaignId: openCampaignId, openPlayerCampaign } = usePlayerSession();
+  // Joining with a new character is for campaigns someone else leads.
+  const campaigns = useMemo(() => groupCampaigns(state.campaigns).played, [state.campaigns]);
   const [inviteMode, setInviteMode] = useState(false);
-  const [campaignId, setCampaignId] = useState(campaigns[0]?.id ?? "");
+  const [campaignId, setCampaignId] = useState("");
   const [name, setName] = useState("");
   const [className, setClassName] = useState("");
   const [race, setRace] = useState("");
@@ -41,9 +45,9 @@ export default function PlayerOnboardingPage() {
 
   useEffect(() => {
     if (campaigns.length && !campaignId) {
-      setCampaignId(campaigns[0].id);
+      setCampaignId((campaigns.find((c) => c.id === openCampaignId) ?? campaigns[0]).id);
     }
-  }, [campaigns, campaignId]);
+  }, [campaigns, campaignId, openCampaignId]);
 
   const payload = useMemo(
     () => ({
@@ -70,7 +74,8 @@ export default function PlayerOnboardingPage() {
           actionId: getActionId(allowNew),
           payload,
           campaignId: inviteMode ? undefined : campaignId,
-          allowNew,
+          // Outside an invite the action id alone stops duplicates.
+          allowNew: allowNew || !inviteMode,
         }),
       });
 
@@ -85,10 +90,11 @@ export default function PlayerOnboardingPage() {
 
       const data = (await res.json()) as CreateResponse;
       if (data.status === "needs_assignment") {
-        setError("PC created, assignment failed. Retry from My PCs.");
+        setError("Character created, but it was not assigned to you. Open the player page to try again.");
         return;
       }
 
+      if (!inviteMode) openPlayerCampaign(campaignId);
       setSuccess(true);
       clearActionId();
     } catch (err) {
@@ -169,7 +175,7 @@ export default function PlayerOnboardingPage() {
         <Button type="button" onClick={handleSubmit} disabled={!canSubmit || submitting}>
           {submitting ? "Creating…" : "Create character"}
         </Button>
-        <Button type="button" variant="outline" onClick={() => router.push("/player/welcome?step=choose") }>
+        <Button type="button" variant="outline" onClick={() => router.push(inviteMode ? "/player/welcome?step=choose" : "/player")}>
           Back
         </Button>
       </div>
@@ -180,16 +186,16 @@ export default function PlayerOnboardingPage() {
     return (
       <WizardLayout
         step={3}
-        title="PC ready"
+        title="Character ready"
         subtitle="Your character has been assigned to you."
         showBack={false}
       >
         <div className="space-y-4">
           <Card className="text-sm text-muted">
-            You can return to My PCs or create another character for this campaign.
+            Open it now, or create another character for this campaign.
           </Card>
           <div className="flex flex-wrap gap-3">
-            <Button type="button" onClick={openMyPcs}>Go to My PCs</Button>
+            <Button type="button" onClick={openMyPcs}>Open character</Button>
             <Button
               type="button"
               variant="outline"
@@ -198,7 +204,7 @@ export default function PlayerOnboardingPage() {
                 setSuccess(false);
               }}
             >
-              Create another PC
+              Create another character
             </Button>
           </div>
         </div>

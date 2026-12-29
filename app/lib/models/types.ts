@@ -217,7 +217,6 @@ export type Pc = {
   ideals: string;
   bonds: string;
   flaws: string;
-  pin?: string | null;
   /** When false, this PC is local-only and not synced to cloud storage. Defaults to true. */
   persistToCloud?: boolean;
   /** Source platform the PC was imported from, e.g. "dndbeyond". */
@@ -250,6 +249,8 @@ export type Campaign = {
   name: string;
   description?: string;
   createdAt: string;
+  /** Set when someone else leads this campaign. Comes from the cloud, never saved. */
+  role?: "player";
 };
 
 /** Join entity: which PCs belong to which campaign. */

@@ -30,6 +30,10 @@ export type CloudStatus =
   | { kind: "needs-campaign" }
   | { kind: "error"; detail: string };
 
+/** True until the first load has finished or failed, so local data may be outdated. */
+export const isCloudPending = (status: CloudStatus) =>
+  status.kind === "off" || status.kind === "loading";
+
 /** PostgREST returns at most 1000 rows per request by default. */
 const PAGE_SIZE = 1000;
 const WRITE_CHUNK = 100;
@@ -86,6 +90,8 @@ export async function fetchCloudState(
     fetchAll(supabase, "user_monsters", "id, data", ["created_at", "id"]),
   ]);
 
+  const foreign = new Set(campaigns.filter((c) => c.dm_user_id !== userId).map((c) => c.id));
+
   type Input = Parameters<typeof buildStateFromRows>[0];
   const built = buildStateFromRows({
     campaigns,
@@ -99,13 +105,13 @@ export async function fetchCloudState(
   } as unknown as Input);
   const remote = normalize({
     ...built,
+    campaigns: built.campaigns.map((c) => (foreign.has(c.id) ? { ...c, role: "player" as const } : c)),
     monsters: [
       ...seed.monsters,
       ...monsters.map((m) => ({ ...(m.data as Monster), id: m.id, source: "Custom" as const })),
     ],
   });
 
-  const foreign = new Set(campaigns.filter((c) => c.dm_user_id !== userId).map((c) => c.id));
   const foreignPcs = pcs.filter((pc) => foreign.has(pc.campaign_id as string)).map((pc) => pc.id);
   const foreignPcSet = new Set(foreignPcs);
   const base: Ledger = {
@@ -265,6 +271,8 @@ export type CloudSync = {
   signOut: () => void;
   save: () => Promise<void>;
   retry: () => Promise<void>;
+  /** Loads again, for changes made by someone else. */
+  reload: () => Promise<void>;
   dispose: () => void;
 };
 
@@ -394,6 +402,10 @@ export function createCloudSync(deps: CloudSyncDeps): CloudSync {
     },
     save,
     retry,
+    reload: async () => {
+      const forUser = userId;
+      if (forUser) await enqueue(() => load(forUser));
+    },
     dispose: () => {
       disposed = true;
       clearRetry();

@@ -14,9 +14,9 @@ describe("buildInvitePc", () => {
   });
 
   it("keeps imported values but drops fields the player may not set", () => {
-    const pc = buildInvitePc({ id: "x", pin: "1", persistToCloud: false, name: "A", maxHp: 30, currentHp: 12, level: 99 });
+    const pc = buildInvitePc({ id: "x", persistToCloud: false, name: "A", maxHp: 30, currentHp: 12, level: 99 });
     assert.equal(pc.currentHp, 12);
     assert.equal(pc.level, 20);
-    assert.equal("id" in pc || "pin" in pc || "persistToCloud" in pc, false);
+    assert.equal("id" in pc || "persistToCloud" in pc, false);
   });
 });

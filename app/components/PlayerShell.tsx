@@ -3,7 +3,7 @@
 /**
  * PlayerShell — mobile-first wrapper for the /player/* area.
  * Provides a bottom-tab navigation (Character · Encounter · Party) and
- * redirects to /player if no session is active.
+ * redirects to /player when the selected character is not yours.
  */
 
 import Link from "next/link";
@@ -11,6 +11,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo } from "react";
 import { User, Swords, Users } from "lucide-react";
 import { cn } from "./ui";
+import { useAppStore } from "../lib/store/appStore";
+import { isCloudPending } from "../lib/store/cloudSync";
+import { getPartyPcs } from "../lib/engine/campaignSelectors";
 import { usePlayerSession } from "../lib/store/usePlayerSession";
 import type { PlayerViewStatus } from "../lib/player/useCampaignPlayerView";
 
@@ -30,7 +33,11 @@ export function PlayerShell({
   wide?: boolean;
   realtimeStatus?: PlayerViewStatus | null;
 }) {
-  const { selectedPcId, hydrated } = usePlayerSession();
+  const { selectedPcId, campaignId, hydrated } = usePlayerSession();
+  const { state, cloudStatus } = useAppStore();
+  // The DM can give the character to someone else at any time.
+  const hasCharacter = getPartyPcs(state, campaignId).some((pc) => pc.id === selectedPcId);
+  const pending = isCloudPending(cloudStatus);
   const router = useRouter();
   const pathname = usePathname();
   const statusLabel = useMemo(() => {
@@ -41,17 +48,13 @@ export function PlayerShell({
     return null;
   }, [realtimeStatus]);
 
-  // Only redirect after localStorage has been read — avoids the flash where
-  // selectedPcId is null on first render before hydration completes.
+  // Wait for localStorage and the first cloud load, or a character that was just
+  // assigned would look missing.
   useEffect(() => {
-    if (hydrated && !selectedPcId) {
-      router.replace("/player");
-    }
-  }, [hydrated, selectedPcId, router]);
+    if (hydrated && !pending && !hasCharacter) router.replace("/player");
+  }, [hydrated, pending, hasCharacter, router]);
 
-  // While hydrating, render nothing (avoids layout flash and false redirect)
-  if (!hydrated) return null;
-  if (!selectedPcId) return null;
+  if (!hydrated || !hasCharacter) return null;
 
   return (
     <div className="flex min-h-[calc(100dvh-64px)] flex-col">

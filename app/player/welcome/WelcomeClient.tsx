@@ -7,6 +7,9 @@ import InviteChangedBanner from "./InviteChangedBanner";
 import WizardLayout from "./WizardLayout";
 import { normalizeWizardStep, shouldAllowChoose } from "./wizardState";
 import { withNext } from "../../lib/auth/nextPath";
+import type { ParticipantVisual } from "../../lib/models/types";
+import { usePlayerSession } from "../../lib/store/usePlayerSession";
+import { ParticipantAvatar } from "../../components/ParticipantAvatar";
 import { Button, Card, cn } from "../../components/ui";
 
 type WelcomeClientProps = {
@@ -20,10 +23,20 @@ type CampaignSummary = {
   description: string | null;
 } | null;
 
+/** The character the DM put in the invite. */
+type InviteCharacter = {
+  name: string;
+  race: string | null;
+  class_name: string | null;
+  level: string | null;
+  visual: ParticipantVisual | null;
+} | null;
+
 type ExchangeResponse = {
   publicId: string;
   contextId: string;
   summary: CampaignSummary;
+  character: InviteCharacter;
 };
 
 const STORAGE_PREFIX = "invite-choice";
@@ -36,6 +49,9 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
   const token = searchParams.get("token");
   const contextFallback = searchParams.get("context");
   const [summary, setSummary] = useState<CampaignSummary>(null);
+  const [character, setCharacter] = useState<InviteCharacter>(null);
+  const [joining, setJoining] = useState(false);
+  const { openPlayerCampaign } = usePlayerSession();
   const [publicId, setPublicId] = useState<string | null>(null);
   const [contextId, setContextId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +101,9 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
         const data = (await res.json()) as ExchangeResponse;
         if (ignore) return;
         setSummary(data.summary ?? null);
+        setCharacter(data.character ?? null);
+        // The player pages open this campaign when the invite is done.
+        if (data.summary) openPlayerCampaign(data.summary.id);
         setPublicId(data.publicId);
         setContextId(data.contextId);
 
@@ -114,7 +133,7 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
     return () => {
       ignore = true;
     };
-  }, [token, nonce, nonceSig, contextFallback]);
+  }, [token, nonce, nonceSig, contextFallback, openPlayerCampaign]);
 
   useEffect(() => {
     if (!contextFallback && !contextId) return;
@@ -129,6 +148,23 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
     if (!storageKey || !choice) return;
     sessionStorage.setItem(storageKey, choice);
   }, [storageKey, choice]);
+
+  const handleJoin = async () => {
+    setJoining(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/invites/accept-character", { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error ?? "Could not join. Try again.");
+      }
+      // A full page load, so the store fetches the campaign the player just joined.
+      window.location.assign("/player");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not join. Try again.");
+      setJoining(false);
+    }
+  };
 
   const handleChoice = (value: string) => {
     setChoice(value);
@@ -156,13 +192,13 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
 
   // Sign-in must return here with the token, or the invite is lost.
   const invitePath = token ? `/player/welcome?token=${encodeURIComponent(token)}` : "/player/welcome";
-  const showChoose = shouldAllowChoose(step, Boolean(summary));
+  const showChoose = !character && shouldAllowChoose(step, Boolean(summary));
   const showWelcome = !showChoose;
   const canChoose = Boolean(summary) && !loading && !error;
 
   return (
     <WizardLayout
-      step={showChoose ? 2 : 1}
+      step={character ? undefined : showChoose ? 2 : 1}
       title={showChoose ? "Choose your path" : "You’ve been invited"}
       subtitle={
         showChoose
@@ -232,6 +268,20 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
             ) : error ? null : (
               <p className="text-sm text-muted">Open the invite link from your DM to continue.</p>
             )}
+            {character ? (
+              <div className="flex items-center gap-4 border-t border-black/10 pt-4">
+                <ParticipantAvatar name={character.name} visual={character.visual ?? undefined} size="lg" />
+                <div className="min-w-0">
+                  <p className="text-sm text-muted">Your DM has given you</p>
+                  <p className="truncate text-base font-semibold text-foreground">{character.name}</p>
+                  <p className="truncate text-sm text-muted">
+                    {[character.race, character.class_name, character.level && `Level ${character.level}`]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+              </div>
+            ) : null}
           </Card>
         ) : null}
 
@@ -305,11 +355,17 @@ export default function WelcomeClient({ nonce, nonceSig }: WelcomeClientProps) {
           </div>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Button type="button" onClick={handleContinue} disabled={!canChoose}>
-              Continue
-            </Button>
+            {character ? (
+              <Button type="button" onClick={handleJoin} disabled={joining}>
+                {joining ? "Joining…" : `Join as ${character.name}`}
+              </Button>
+            ) : (
+              <Button type="button" onClick={handleContinue} disabled={!canChoose}>
+                Continue
+              </Button>
+            )}
             <Link
-              href="/player"
+              href={withNext("/login", invitePath)}
               className="text-xs font-semibold text-muted underline decoration-dashed underline-offset-4"
             >
               Not you? Switch account

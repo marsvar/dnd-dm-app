@@ -1,21 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { shouldShowCombatActivePill } from "../combatUi.ts";
-import type { ActiveRole } from "../../store/roleStore";
+import { shouldShowCombatActivePill as shows } from "../combatUi.ts";
 
-const run = (pathname: string, activeRole: ActiveRole, hasRunning: boolean) =>
-  shouldShowCombatActivePill({ pathname, activeRole, hasRunning });
-
-test("shows pill only for dm with running encounter", () => {
-  assert.equal(run("/encounters", "dm", true), true);
-  assert.equal(run("/encounters", "dm", false), false);
+test("shows pill on DM pages with a running encounter", () => {
+  assert.equal(shows("/encounters", true), true);
+  assert.equal(shows("/encounters", false), false);
 });
 
-test("hides pill for player role", () => {
-  assert.equal(run("/encounters", "player", true), false);
-});
-
-test("hides pill on player routes", () => {
-  assert.equal(run("/player/encounter", "dm", true), false);
-  assert.equal(run("/player/character", "dm", true), false);
+test("hides pill in combat itself, on player pages and outside a campaign", () => {
+  for (const path of ["/encounters/player", "/player/encounter", "/player", "/campaigns", "/login"]) {
+    assert.equal(shows(path, true), false, path);
+  }
 });

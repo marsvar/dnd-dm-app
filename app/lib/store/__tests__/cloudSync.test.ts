@@ -412,6 +412,25 @@ describe("cloud sync", () => {
       [0, 0, 0]
     );
     assert.deepEqual(player.state.pcs.map((p) => p.name), ["Zoe"]);
+    // The role follows the campaign, and one they play in is never open on the DM pages.
+    assert.equal(player.state.campaigns[0].role, "player");
+    assert.equal(player.state.activeCampaignId, null);
+    assert.deepEqual(db.writes, []);
+  });
+
+  it("removes a character from the player's browser when the DM takes it back", async () => {
+    await browser(1, party).open();
+    db.rows("pc_assignments")[0].user_id = PLAYER;
+    const player = browser(3);
+    await player.open(PLAYER);
+    assert.equal(player.state.pcs.length, 1);
+
+    // What row level security leaves once the character belongs to someone else.
+    db.tables.pcs = [];
+    db.tables.pc_assignments = [];
+    db.writes = [];
+    await player.open(PLAYER);
+    assert.deepEqual(player.state.pcs, []);
     assert.deepEqual(db.writes, []);
   });
 
