@@ -59,7 +59,7 @@ const buttonBase =
 
 const buttonVariants = {
   primary:
-    "bg-accent text-white shadow-[var(--shadow-button)] hover:bg-accent-strong active:shadow-none",
+    "bg-accent text-[var(--on-accent)] shadow-[var(--shadow-button)] hover:bg-accent-strong active:shadow-none",
   outline:
     "border border-black/10 bg-transparent text-foreground hover:border-accent hover:text-accent active:bg-surface-strong",
   ghost: "bg-transparent text-muted hover:text-accent active:opacity-70",
@@ -146,7 +146,7 @@ export const Pill = ({
     className={cn(
       "inline-flex items-center rounded-full px-3 py-1 text-xs",
       tone === "accent"
-        ? "bg-accent font-semibold text-white"
+        ? "bg-accent font-semibold text-[var(--on-accent)]"
         : tone === "stat"
           ? "bg-surface-strong font-mono text-foreground"
           : "bg-surface-strong font-semibold text-muted",

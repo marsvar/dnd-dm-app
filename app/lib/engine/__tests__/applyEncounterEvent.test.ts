@@ -294,3 +294,72 @@ describe("applyEncounterEvent", () => {
     assert.equal(afterFirst.participants.find((x) => x.id === "p-1")!.concentrating, true);
   });
 });
+
+describe("downed and defeated participants", () => {
+  const at = "2026-12-29T00:00:00.000Z";
+  const started = () =>
+    createEncounter({
+      isRunning: true,
+      activeParticipantId: "p-1",
+      participants: [
+        ...createParticipants(),
+        { ...createParticipants()[1], id: "p-3", name: "Gamma", initiative: 5 },
+      ],
+    });
+  const next = (id: string): EncounterEvent => ({ id, at, t: "TURN_ADVANCED", direction: 1 });
+  const damage = (id: string, participantId: string): EncounterEvent => ({
+    id, at, t: "DAMAGE_APPLIED", participantId, amount: 99,
+  });
+
+  it("keeps a PC at 0 HP in the turn order", () => {
+    const state = applyEvents(started(), [damage("a", "p-1"), next("b"), next("c"), next("d")]);
+    assert.equal(state.activeParticipantId, "p-1");
+    assert.equal(state.round, 2);
+  });
+
+  it("skips a PC with three failed death saves", () => {
+    const state = applyEvents(started(), [
+      damage("a", "p-1"),
+      {
+        id: "ds", at, t: "DEATH_SAVES_SET", participantId: "p-1", pcId: "pc-1",
+        value: { successes: 0, failures: 3, stable: false },
+      },
+      next("b"), next("c"), next("d"),
+    ]);
+    assert.equal(state.activeParticipantId, "p-2");
+    assert.equal(state.round, 2);
+  });
+
+  it("passes the turn on from a monster defeated on its own turn", () => {
+    const state = applyEvents(started(), [next("a"), damage("b", "p-2"), next("c")]);
+    assert.equal(state.activeParticipantId, "p-3");
+    assert.equal(state.round, 1);
+  });
+
+  it("clears death saves when a PC is healed from 0 HP", () => {
+    const events: EncounterEvent[] = [
+      damage("a", "p-1"),
+      {
+        id: "ds", at, t: "DEATH_SAVES_SET", participantId: "p-1", pcId: "pc-1",
+        value: { successes: 1, failures: 2, stable: false },
+      },
+    ];
+    const healed = applyEvents(started(), [
+      ...events,
+      { id: "h", at, t: "HEAL_APPLIED", participantId: "p-1", amount: 3 },
+    ]);
+    assert.equal(healed.participants[0].deathSaves, null);
+    // Undo: replaying without the heal brings them back.
+    assert.equal(applyEvents(started(), events).participants[0].deathSaves?.failures, 2);
+  });
+
+  it("clamps and undoes PARTICIPANT_UPDATED", () => {
+    const edit: EncounterEvent = {
+      id: "u", at, t: "PARTICIPANT_UPDATED", participantId: "p-2", changes: { maxHp: 5, ac: 18 },
+    };
+    const edited = applyEvents(started(), [edit]).participants;
+    assert.deepEqual([edited[1].currentHp, edited[1].maxHp, edited[1].ac], [5, 5, 18]);
+    assert.deepEqual(edited.map((p) => p.id), ["p-1", "p-2", "p-3"]);
+    assert.equal(applyEvents(started(), []).participants[1].currentHp, 9);
+  });
+});

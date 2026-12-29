@@ -1,11 +1,9 @@
 import type { Encounter, EncounterParticipant } from "../models/types";
 import type { EncounterEvent } from "./encounterEvents";
+import { isDefeated } from "./participantHelpers.ts";
 
-const getTurnOrder = (participants: EncounterParticipant[]) => {
-  return participants
-    .filter((participant) =>
-      participant.currentHp === null ? true : participant.currentHp > 0
-    )
+const getInitiativeOrder = (participants: EncounterParticipant[]) => {
+  return [...participants]
     .sort((a, b) => {
       const aInit = a.initiative ?? Number.NEGATIVE_INFINITY;
       const bInit = b.initiative ?? Number.NEGATIVE_INFINITY;
@@ -13,9 +11,13 @@ const getTurnOrder = (participants: EncounterParticipant[]) => {
         return bInit - aInit;
       }
       return a.name.localeCompare(b.name);
-    })
-    .map((participant) => participant.id);
+    });
 };
+
+const getTurnOrder = (participants: EncounterParticipant[]) =>
+  getInitiativeOrder(participants)
+    .filter((participant) => !isDefeated(participant))
+    .map((participant) => participant.id);
 
 const clampHp = (value: number, maxHp: number | null) => {
   const floor = 0;
@@ -46,6 +48,13 @@ const applyDamage = (participant: EncounterParticipant, amount: number) => {
   }
   const reduced = applyHpDelta(participant, -remaining);
   return { ...reduced, tempHp: nextTemp };
+};
+
+const applyHeal = (participant: EncounterParticipant, amount: number) => {
+  const healed = applyHpDelta(participant, amount);
+  const isBackUp = (participant.currentHp ?? 1) <= 0 && (healed.currentHp ?? 0) > 0;
+  // Regaining hit points ends the death saves, so they start over next time.
+  return isBackUp ? { ...healed, deathSaves: null } : healed;
 };
 
 export function applyEncounterEvent(
@@ -90,6 +99,22 @@ export function applyEncounterEvent(
         activeParticipantId: nextActiveParticipantId,
       };
     }
+    case "PARTICIPANT_UPDATED": {
+      return {
+        ...encounter,
+        participants: encounter.participants.map((participant) => {
+          if (participant.id !== event.participantId) return participant;
+          const updated = { ...participant, ...event.changes };
+          return {
+            ...updated,
+            currentHp:
+              updated.currentHp === null || updated.currentHp === undefined
+                ? null
+                : clampHp(updated.currentHp, updated.maxHp),
+          };
+        }),
+      };
+    }
     case "COMBAT_STARTED": {
       const order = getTurnOrder(encounter.participants);
       return {
@@ -117,25 +142,32 @@ export function applyEncounterEvent(
       if (!order.length) {
         return { ...encounter, activeParticipantId: null };
       }
-      const currentIndex = encounter.activeParticipantId
-        ? order.indexOf(encounter.activeParticipantId)
-        : -1;
-      const hasActive = currentIndex >= 0;
-      const nextIndex = hasActive
-        ? (currentIndex + event.direction + order.length) % order.length
-        : 0;
+      // Step through everyone, so a creature defeated on its own turn still marks
+      // where the turn passes on from.
+      const everyone = getInitiativeOrder(encounter.participants);
+      const currentIndex = everyone.findIndex(
+        (participant) => participant.id === encounter.activeParticipantId
+      );
+      if (currentIndex < 0) {
+        return { ...encounter, isRunning: true, activeParticipantId: order[0] };
+      }
+      let index = currentIndex;
       let nextRound = encounter.round;
-      if (hasActive && event.direction > 0 && nextIndex === 0) {
-        nextRound += 1;
-      }
-      if (hasActive && event.direction < 0 && currentIndex === 0) {
-        nextRound = Math.max(1, nextRound - 1);
-      }
+      do {
+        index += event.direction;
+        if (index >= everyone.length) {
+          index = 0;
+          nextRound += 1;
+        } else if (index < 0) {
+          index = everyone.length - 1;
+          nextRound = Math.max(1, nextRound - 1);
+        }
+      } while (isDefeated(everyone[index]));
       return {
         ...encounter,
         isRunning: true,
         round: nextRound,
-        activeParticipantId: order[nextIndex] ?? null,
+        activeParticipantId: everyone[index].id,
       };
     }
     case "INITIATIVE_SET": {
@@ -163,7 +195,7 @@ export function applyEncounterEvent(
         ...encounter,
         participants: encounter.participants.map((participant) =>
           participant.id === event.participantId
-            ? applyHpDelta(participant, event.amount)
+            ? applyHeal(participant, event.amount)
             : participant
         ),
       };

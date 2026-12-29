@@ -31,24 +31,34 @@
   --active-row-bg: rgba(139, 82, 32, 0.06);
   --active-row-border: rgba(139, 82, 32, 0.3);
 
-  /* Combat phase — dark overlay palette used in the encounter runner */
-  --combat-bg: #1e1409;
-  --combat-surface: #281c10;
-  --combat-surface-raised: #33221a;
-  --combat-border: rgba(232, 176, 96, 0.15);
-  --combat-border-raised: rgba(232, 176, 96, 0.3);
-  --combat-fg: #f0e5d0;
-  --combat-fg-muted: rgba(240, 229, 208, 0.55);
-  --combat-active-row-bg: rgba(232, 176, 96, 0.12);
-  --combat-active-border: #E8B060;
-  --combat-active-name: #E8B060;
-  --combat-active-avatar-ring: #E8B060;
-  --combat-active-bg: rgba(232, 176, 96, 0.2);
-  --combat-active-fg: #E8B060;
-  --combat-live-bg: rgba(45, 122, 58, 0.2);
-  --combat-live-fg: #6fcf8a;
-  --combat-live-dot: #6fcf8a;
-  --combat-round-number: #f0e5d0;
+  /* Combat phase — built on the theme tokens above, so it follows light, dark and
+     any later change of theme without values of its own. */
+  --combat-bg: var(--background);
+  --combat-surface: var(--surface);
+  --combat-surface-raised: var(--surface-strong);
+  --combat-border: color-mix(in srgb, var(--foreground) 14%, transparent);
+  --combat-border-raised: color-mix(in srgb, var(--foreground) 28%, transparent);
+  --combat-fg: var(--foreground);
+  --combat-fg-muted: var(--muted);
+  --combat-active-row-bg: color-mix(in srgb, var(--accent) 14%, transparent);
+  --combat-active-border: var(--accent);
+  --combat-active-name: var(--accent);
+  --combat-active-avatar-ring: var(--accent);
+  --combat-active-bg: var(--accent);
+  --combat-active-fg: var(--on-accent);
+  --combat-live-bg: var(--hp-full-bg);
+  --combat-live-fg: var(--hp-full);
+  --combat-live-dot: var(--hp-full);
+  --combat-round-number: var(--foreground);
+
+  /* Text on an accent background */
+  --on-accent: #ffffff;
+
+  /* Damage and heal buttons */
+  --btn-damage-bg: #a52a2a;
+  --btn-damage-fg: #ffffff;
+  --btn-heal-bg: #2d7a3a;
+  --btn-heal-fg: #ffffff;
 
   /* Encounter difficulty */
   --diff-easy: #2d7a3a;
@@ -150,24 +160,12 @@
     --active-row-bg: rgba(232, 176, 96, 0.08);
     --active-row-border: rgba(232, 176, 96, 0.3);
 
-    /* Combat phase (dark) */
-    --combat-bg: #0a0705;
-    --combat-surface: #131009;
-    --combat-surface-raised: #1c1710;
-    --combat-border: rgba(232, 176, 96, 0.12);
-    --combat-border-raised: rgba(232, 176, 96, 0.25);
-    --combat-fg: #f0e5d0;
-    --combat-fg-muted: rgba(240, 229, 208, 0.5);
-    --combat-active-row-bg: rgba(232, 176, 96, 0.1);
-    --combat-active-border: #E8B060;
-    --combat-active-name: #E8B060;
-    --combat-active-avatar-ring: #E8B060;
-    --combat-active-bg: rgba(232, 176, 96, 0.15);
-    --combat-active-fg: #E8B060;
-    --combat-live-bg: rgba(111, 207, 138, 0.15);
-    --combat-live-fg: #6fcf8a;
-    --combat-live-dot: #6fcf8a;
-    --combat-round-number: #f0e5d0;
+    --on-accent: #1f1509;
+
+    --btn-damage-bg: #7f2626;
+    --btn-damage-fg: #ffe3de;
+    --btn-heal-bg: #1f5a2c;
+    --btn-heal-fg: #e0f5e4;
 
     /* Encounter difficulty (dark) */
     --diff-easy: #6fcf8a;

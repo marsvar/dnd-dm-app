@@ -1,12 +1,19 @@
+// app/encounters/player/CombatInspector.tsx
 "use client";
-import { useEffect, useRef } from "react";
-import { Pin } from "lucide-react";
-import { ConditionChip, ConditionPicker, Textarea, HpBar } from "../../components/ui";
+import { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { Button, ConditionPicker, FieldLabel, HpBar, Input, Textarea } from "../../components/ui";
+import { DeathSaveTracker } from "../../components/DeathSaveTracker";
 import { ParticipantAvatar } from "../../components/ParticipantAvatar";
 import { useAppStore } from "../../lib/store/appStore";
 import { resolveParticipantSource } from "../../lib/engine/participantHelpers";
+import {
+  formatMod, getAbilityMod, getPassivePerception, getSaveTotal,
+} from "../../lib/engine/pcEngine";
 import { SRD_CONDITIONS } from "../../lib/data/srd";
-import type { Encounter, Pc, Monster } from "../../lib/models/types";
+import type { Encounter, EncounterParticipant, Monster, Pc } from "../../lib/models/types";
+
+const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"] as const;
 
 interface Props {
   encounter: Encounter;
@@ -14,359 +21,259 @@ interface Props {
   onUnpin: () => void;
 }
 
-function StatTile({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div
-      className="flex flex-col items-center rounded-md py-2"
-      style={{ backgroundColor: "var(--combat-surface-raised)" }}
-    >
-      <span
-        className="font-mono text-sm font-bold"
-        style={{ color: "var(--combat-fg)" }}
-      >
-        {value}
-      </span>
-      <span
-        className="text-[0.55rem] font-bold uppercase tracking-widest mt-0.5"
-        style={{ color: "var(--combat-fg-muted)" }}
-      >
-        {label}
-      </span>
-    </div>
-  );
-}
-
-function AbilityTile({ abbr, score }: { abbr: string; score: number }) {
-  const mod = Math.floor((score - 10) / 2);
-  return (
-    <div
-      className="flex flex-col items-center rounded-md py-1.5"
-      style={{ backgroundColor: "var(--combat-surface-raised)" }}
-    >
-      <span
-        className="font-mono text-sm font-bold"
-        style={{ color: "var(--combat-fg)" }}
-      >
-        {score}
-      </span>
-      <span className="font-mono text-xs" style={{ color: "var(--combat-fg-muted)" }}>
-        {mod >= 0 ? `+${mod}` : mod}
-      </span>
-      <span
-        className="text-[0.5rem] font-bold uppercase tracking-widest"
-        style={{ color: "var(--combat-fg-muted)" }}
-      >
-        {abbr}
-      </span>
-    </div>
-  );
-}
-
-
 export function CombatInspector({ encounter, pinnedId, onUnpin }: Props) {
-  const { dispatchEncounterEvent, state } = useAppStore();
-  const pcs = state.pcs;
-  const monsters = state.monsters;
-  const notesTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingNotesDispatch = useRef<(() => void) | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (notesTimer.current) clearTimeout(notesTimer.current);
-      pendingNotesDispatch.current?.();
-    };
-  }, []);
-
   const participantId = pinnedId ?? encounter.activeParticipantId;
-  const p = encounter.participants.find((x) => x.id === participantId) ?? null;
-  const isPinned = pinnedId !== null;
-  const isActive = p?.id === encounter.activeParticipantId;
+  const participant = encounter.participants.find((p) => p.id === participantId);
 
-  const source = p ? resolveParticipantSource(p, pcs, monsters) : null;
-  const pcSrc = source && p?.kind === "pc" ? (source as Pc) : null;
-  const monSrc = source && p?.kind === "monster" ? (source as Monster) : null;
-
-  function dispatch(event: Parameters<typeof dispatchEncounterEvent>[1]) {
-    dispatchEncounterEvent(encounter.id, event);
-  }
-
-  function handleConditions(conditions: string[]) {
-    if (!p) return;
-    dispatch({ t: "CONDITIONS_SET", participantId: p.id, value: conditions });
-  }
-
-  function handleNotes(value: string) {
-    if (!p) return;
-    if (notesTimer.current) clearTimeout(notesTimer.current);
-    const save = () => dispatch({ t: "NOTES_SET", participantId: p.id, value });
-    pendingNotesDispatch.current = save;
-    notesTimer.current = setTimeout(() => {
-      save();
-      pendingNotesDispatch.current = null;
-    }, 500);
-  }
-
-  // toggleDeathSave: clicking an already-filled circle decrements it (toggle).
-  // This allows the DM to correct accidental taps without needing global undo.
-  function toggleDeathSave(type: "success" | "failure", index: number) {
-    if (!p || p.kind !== "pc" || !p.refId) return;
-    const cur = p.deathSaves ?? { successes: 0, failures: 0, stable: false };
-    const field = type === "success" ? "successes" : "failures";
-    const current = cur[field];
-    // If clicking circle i: fill if i >= current (increment), clear if i < current (decrement)
-    const next = index < current ? index : Math.min(3, index + 1);
-    dispatch({
-      t: "DEATH_SAVES_SET",
-      participantId: p.id,
-      pcId: p.refId,
-      value: { ...cur, [field]: next },
-    });
-  }
-
-  if (!p) {
+  if (!participant) {
     return (
-      <div
-        className="flex items-center justify-center h-full"
-        style={{ backgroundColor: "var(--combat-surface)" }}
-      >
-        <p className="text-sm" style={{ color: "var(--combat-fg-muted)" }}>
-          No active participant
-        </p>
-      </div>
+      <p className="p-4 text-sm text-combat-fg-muted">
+        Select a portrait in the list to see details.
+      </p>
     );
   }
+  // The key gives each participant fresh fields, so nothing typed carries over.
+  return (
+    <ParticipantDetails
+      key={participant.id}
+      encounter={encounter}
+      participant={participant}
+      isPinned={pinnedId !== null}
+      onUnpin={onUnpin}
+    />
+  );
+}
 
-  const showDeathSaves = p.kind === "pc" && (p.currentHp ?? 1) <= 0;
+function ParticipantDetails({
+  encounter, participant: p, isPinned, onUnpin,
+}: {
+  encounter: Encounter;
+  participant: EncounterParticipant;
+  isPinned: boolean;
+  onUnpin: () => void;
+}) {
+  const { dispatchEncounterEvent, removeEncounterParticipant, state } = useAppStore();
+  const source = resolveParticipantSource(p, state.pcs, state.monsters);
+  const pc = source && p.kind === "pc" ? (source as Pc) : null;
+  const monster = source && p.kind === "monster" ? (source as Monster) : null;
+  const isActive = p.id === encounter.activeParticipantId;
 
-  // Quick stats: always AC, then source-dependent fields (max 6 tiles)
-  // Pc.skills is a typed object with named numeric fields; Object.entries is valid here.
-  const skillEntries = pcSrc
-    ? (Object.entries(pcSrc.skills) as [string, number][])
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 2)
-        .map(([k, v]) => ({
-          label: k.slice(0, 4).toUpperCase(),
-          value: v >= 0 ? `+${v}` : String(v),
-        }))
-    : [];
-
-  const quickStats: { label: string; value: string | number }[] = [
-    { label: "AC", value: p.ac ?? "—" },
-    ...(pcSrc
-      ? [
-          {
-            label: "Init",
-            value: `+${Math.floor((pcSrc.abilities.dex - 10) / 2)}`,
-          },
-          ...skillEntries,
-        ]
-      : monSrc
-        ? [
-            { label: "CR", value: monSrc.challenge ?? "—" },
-            { label: "Speed", value: monSrc.speed ?? "—" },
-          ]
-        : []),
-  ].slice(0, 6);
-
-  const sectionStyle = { borderBottomColor: "var(--combat-border)" };
-  const sectionLabelStyle = { color: "var(--combat-fg-muted)" };
+  const dispatch = (event: Parameters<typeof dispatchEncounterEvent>[1]) =>
+    dispatchEncounterEvent(encounter.id, event);
 
   return (
-    <div
-      key={participantId}
-      className="flex flex-col overflow-y-auto h-full animate-[inspectorFadeIn_150ms_ease-out_both]"
-      style={{ backgroundColor: "var(--combat-surface)" }}
-    >
-      {/* Sticky header */}
-      <div
-        className="sticky top-0 flex items-center gap-3 px-4 py-3 border-b z-10"
-        style={{ backgroundColor: "var(--combat-surface)", ...sectionStyle }}
-      >
+    <div className="h-full overflow-y-auto bg-combat-surface text-combat-fg">
+      <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-combat-border bg-combat-surface px-4 py-3">
         <ParticipantAvatar name={p.name} visual={p.visual} size="md" />
         <div className="min-w-0 flex-1">
-          <div
-            className="font-bold text-base truncate"
-            style={{
-              color: isActive ? "var(--combat-active-name)" : "var(--combat-fg)",
-            }}
-          >
-            {p.name}
-          </div>
-          <div className="text-[0.68rem]" style={{ color: "var(--combat-fg-muted)" }}>
-            {p.kind.toUpperCase()}
-            {pcSrc && ` · ${pcSrc.className} ${pcSrc.level}`}
-            {monSrc && ` · CR ${monSrc.challenge}`}
-            {isActive && " · ✦ Active Turn"}
-          </div>
+          <h2 className="truncate text-lg">{p.name}</h2>
+          <p className="text-sm text-combat-fg-muted">
+            {pc ? `${pc.className} ${pc.level}` : monster ? `CR ${monster.challenge}` : p.kind.toUpperCase()}
+            {isActive && " · has the turn"}
+          </p>
         </div>
         {isPinned && (
-          <button
-            onClick={onUnpin}
-            className="text-[0.65rem] font-bold px-2 py-1 rounded border shrink-0"
-            style={{
-              borderColor: "var(--combat-border-raised)",
-              color: "var(--combat-fg-muted)",
-            }}
-            aria-label="Unpin participant"
-          >
-            <Pin size={10} className="inline-block mr-0.5" />Pinned
-          </button>
+          <Button variant="ghost" onClick={onUnpin} className="shrink-0 gap-1 px-2">
+            <X size={14} aria-hidden /> Close
+          </Button>
         )}
       </div>
 
-      {/* HP */}
-      <div className="px-4 py-3 border-b" style={sectionStyle}>
-        <div
-          className="text-[0.6rem] font-bold uppercase tracking-widest mb-2"
-          style={sectionLabelStyle}
-        >
-          Hit Points
-        </div>
-        <div className="flex items-baseline gap-2 mb-2">
-          <span
-            className="font-mono text-3xl font-extrabold"
-            style={{ color: "var(--combat-fg)" }}
-          >
-            {p.currentHp ?? "—"}
+      <Section>
+        <div className="mb-2 flex items-baseline justify-between gap-2 font-mono">
+          <span className="text-3xl font-bold">
+            {p.currentHp ?? "–"}
+            <span className="text-lg font-normal text-combat-fg-muted"> / {p.maxHp ?? "–"} HP</span>
           </span>
-          <span style={{ color: "var(--combat-fg-muted)" }}>/</span>
-          <span className="font-mono text-lg" style={{ color: "var(--combat-fg-muted)" }}>
-            {p.maxHp ?? "—"}
-          </span>
-          {(p.tempHp ?? 0) > 0 && (
-            <span
-              className="text-xs"
-              style={{ color: "var(--combat-active-border)" }}
-            >
-              +{p.tempHp} temp
-            </span>
-          )}
+          <span>AC <b>{p.ac ?? "–"}</b></span>
         </div>
-        <HpBar current={p.currentHp ?? 0} max={p.maxHp ?? 0} tempHp={p.tempHp} className="h-1.5 mb-3" />
-      </div>
-
-      {/* Quick stats */}
-      {quickStats.length > 0 && (
-        <div className="px-4 py-3 border-b" style={sectionStyle}>
-          <div
-            className="text-[0.6rem] font-bold uppercase tracking-widest mb-2"
-            style={sectionLabelStyle}
-          >
-            Stats
-          </div>
-          <div className="grid grid-cols-3 gap-1.5">
-            {quickStats.map((s) => (
-              <StatTile key={s.label} label={s.label} value={s.value} />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Abilities */}
-      {source?.abilities && (
-        <div className="px-4 py-3 border-b" style={sectionStyle}>
-          <div
-            className="text-[0.6rem] font-bold uppercase tracking-widest mb-2"
-            style={sectionLabelStyle}
-          >
-            Abilities
-          </div>
-          <div className="grid grid-cols-6 gap-1">
-            {(["str", "dex", "con", "int", "wis", "cha"] as const).map((stat) => (
-              <AbilityTile
-                key={stat}
-                abbr={stat.toUpperCase()}
-                score={source.abilities[stat]}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Conditions */}
-      <div className="px-4 py-3 border-b" style={sectionStyle}>
-        <div
-          className="text-[0.6rem] font-bold uppercase tracking-widest mb-2"
-          style={sectionLabelStyle}
-        >
-          Conditions
-        </div>
-        <div className="flex flex-wrap gap-1.5 mb-2">
-          {p.conditions.map((c) => (
-            <ConditionChip
-              key={c}
-              label={c}
-              onRemove={() => handleConditions(p.conditions.filter((x) => x !== c))}
+        <HpBar current={p.currentHp ?? 0} max={p.maxHp ?? 0} tempHp={p.tempHp} />
+        {p.kind === "pc" && p.currentHp !== null && p.currentHp <= 0 && (
+          <div className="mt-2">
+            <DeathSaveTracker
+              name={p.name}
+              value={p.deathSaves}
+              onChange={(value) =>
+                dispatch({ t: "DEATH_SAVES_SET", participantId: p.id, pcId: p.refId ?? "", value })
+              }
             />
-          ))}
+          </div>
+        )}
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <NumberField
+            id={`temp-${p.id}`} label="Temp HP" value={p.tempHp}
+            onCommit={(value) => dispatch({ t: "TEMP_HP_SET", participantId: p.id, value })}
+          />
+          <NumberField
+            id={`init-${p.id}`} label="Initiative" value={p.initiative}
+            onCommit={(value) => dispatch({ t: "INITIATIVE_SET", participantId: p.id, value })}
+          />
         </div>
+      </Section>
+
+      {monster && Boolean(monster.actions?.length) && (
+        <Section title="Actions"><Lines items={monster.actions!} /></Section>
+      )}
+      {monster && Boolean(monster.traits?.length) && (
+        <Section title="Traits"><Lines items={monster.traits!} /></Section>
+      )}
+
+      <Section title="Conditions">
         <ConditionPicker
           active={p.conditions}
-          conditions={SRD_CONDITIONS}
-          onChange={handleConditions}
+          conditions={[...new Set<string>([...SRD_CONDITIONS, ...p.conditions])]}
+          onChange={(value) => dispatch({ t: "CONDITIONS_SET", participantId: p.id, value })}
         />
-      </div>
+      </Section>
 
-      {/* Notes */}
-      <div className="px-4 py-3 border-b" style={sectionStyle}>
-        <div
-          className="text-[0.6rem] font-bold uppercase tracking-widest mb-2"
-          style={sectionLabelStyle}
-        >
-          Notes
-        </div>
-        <Textarea
-          defaultValue={p.notes ?? ""}
-          placeholder="Notes for this turn…"
-          onChange={(e) => handleNotes(e.target.value)}
-          rows={3}
-          className="text-sm w-full"
-        />
-      </div>
-
-      {/* Death saves — visible only for PCs at 0 HP */}
-      {showDeathSaves && (
-        <div className="px-4 py-3">
-          <div
-            className="text-[0.6rem] font-bold uppercase tracking-widest mb-3"
-            style={sectionLabelStyle}
-          >
-            Death Saves
-          </div>
-          {(["success", "failure"] as const).map((type) => {
-            const count =
-              type === "success"
-                ? (p.deathSaves?.successes ?? 0)
-                : (p.deathSaves?.failures ?? 0);
-            const fillColor =
-              type === "success" ? "var(--hp-full)" : "var(--hp-low)";
-            return (
-              <div key={type} className="flex items-center gap-2 mb-2">
-                <span
-                  className="text-xs w-16 capitalize"
-                  style={{ color: "var(--combat-fg-muted)" }}
-                >
-                  {type}s
-                </span>
-                {[0, 1, 2].map((i) => (
-                  <button
-                    key={i}
-                    onClick={() => toggleDeathSave(type, i)}
-                    className="size-5 rounded-full border-2 transition-colors"
-                    style={{
-                      backgroundColor:
-                        count > i ? fillColor : "transparent",
-                      borderColor:
-                        count > i ? fillColor : "var(--combat-border-raised)",
-                    }}
-                    aria-label={`${type} ${i + 1} — click to toggle`}
-                  />
-                ))}
+      {source && (
+        <Section title={pc ? "Abilities and saves" : "Abilities"}>
+          <div className="grid grid-cols-6 gap-1 text-center">
+            {ABILITIES.map((ability) => (
+              <div key={ability} className="rounded-md bg-combat-surface-raised py-1.5">
+                <div className="text-xs uppercase text-combat-fg-muted">{ability}</div>
+                <div className="font-mono font-bold">{formatMod(getAbilityMod(source.abilities[ability]))}</div>
+                {pc && (
+                  <div className="font-mono text-xs text-combat-fg-muted" title="Saving throw">
+                    sv {formatMod(getSaveTotal(pc, ability))}
+                  </div>
+                )}
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+          <p className="mt-2 text-sm text-combat-fg-muted">
+            {pc && `Passive perception ${getPassivePerception(pc)}`}
+            {monster && [`Speed ${monster.speed}`, monster.senses, monster.languages].filter(Boolean).join(" · ")}
+          </p>
+        </Section>
       )}
+
+      {pc && <PcResources pc={pc} />}
+
+      <Section title="Notes">
+        <NotesField
+          name={p.name}
+          initial={p.notes ?? ""}
+          onSave={(value) => dispatch({ t: "NOTES_SET", participantId: p.id, value })}
+        />
+      </Section>
+
+      <Section>
+        <Button
+          variant="outline"
+          onClick={() => {
+            removeEncounterParticipant(encounter.id, p.id);
+            onUnpin();
+          }}
+        >
+          Remove from combat
+        </Button>
+      </Section>
     </div>
+  );
+}
+
+function Section({ title, children }: { title?: string; children: React.ReactNode }) {
+  return (
+    <section className="border-b border-combat-border px-4 py-3 last:border-b-0">
+      {title && <h3 className="mb-2 text-base text-combat-fg-muted">{title}</h3>}
+      {children}
+    </section>
+  );
+}
+
+function Lines({ items }: { items: string[] }) {
+  return (
+    <ul className="space-y-1.5 text-base leading-snug">
+      {items.map((item, i) => <li key={i}>{item}</li>)}
+    </ul>
+  );
+}
+
+function PcResources({ pc }: { pc: Pc }) {
+  const slots = pc.spellcasting?.spellSlots?.filter((slot) => slot.total > 0) ?? [];
+  if (!slots.length && !pc.resources.length) return null;
+  const ability = pc.spellcasting?.spellcastingAbility;
+  const spellMod = ability ? pc.proficiencyBonus + getAbilityMod(pc.abilities[ability]) : null;
+  return (
+    <Section title="Spells and resources">
+      {spellMod !== null && (
+        <p className="text-sm">Save DC <b className="font-mono">{8 + spellMod}</b>, attack <b className="font-mono">{formatMod(spellMod)}</b></p>
+      )}
+      {slots.length > 0 && (
+        <p className="text-sm">
+          Slots left:{" "}
+          {slots.map((slot) => `level ${slot.level}: ${slot.total - slot.used}/${slot.total}`).join(", ")}
+        </p>
+      )}
+      {pc.resources.length > 0 && <p className="text-sm">{pc.resources.join(", ")}</p>}
+    </Section>
+  );
+}
+
+function NumberField({
+  id, label, value, onCommit,
+}: {
+  id: string;
+  label: string;
+  value: number | null;
+  onCommit: (value: number | null) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    const next = draft.trim() === "" ? null : Number(draft);
+    setDraft(null);
+    if (next !== value && !Number.isNaN(next)) onCommit(next);
+  };
+  return (
+    <div>
+      <FieldLabel htmlFor={id} className="mb-1 normal-case tracking-normal">{label}</FieldLabel>
+      <Input
+        id={id}
+        type="number"
+        value={draft ?? value ?? ""}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
+        className="font-mono"
+      />
+    </div>
+  );
+}
+
+/** Saves after a short pause, and at once when the DM moves on to someone else. */
+function NotesField({
+  name, initial, onSave,
+}: {
+  name: string;
+  initial: string;
+  onSave: (value: string) => void;
+}) {
+  const pending = useRef<(() => void) | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flush = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    pending.current?.();
+    pending.current = null;
+  };
+  useEffect(() => flush, []);
+
+  return (
+    <Textarea
+      aria-label={`Notes on ${name}`}
+      defaultValue={initial}
+      placeholder="Tactics, promises, readied actions…"
+      rows={3}
+      onChange={(e) => {
+        const { value } = e.target;
+        pending.current = () => onSave(value);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(flush, 800);
+      }}
+      onBlur={flush}
+    />
   );
 }

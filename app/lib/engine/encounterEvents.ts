@@ -10,6 +10,15 @@ export type EncounterEvent =
       participant: Omit<EncounterParticipant, "id">;
     }
   | { id: string; at: string; t: "PARTICIPANT_REMOVED"; participantId: string }
+  | {
+      id: string;
+      at: string;
+      t: "PARTICIPANT_UPDATED";
+      participantId: string;
+      changes: Partial<
+        Pick<EncounterParticipant, "name" | "ac" | "maxHp" | "currentHp" | "visual">
+      >;
+    }
   | { id: string; at: string; t: "ROUND_SET"; value: number }
   | { id: string; at: string; t: "TURN_ADVANCED"; direction: 1 | -1 }
   | { id: string; at: string; t: "INITIATIVE_SET"; participantId: string; value: number | null }

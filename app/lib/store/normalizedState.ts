@@ -1,6 +1,6 @@
-import type { AppState, CampaignMember, Encounter, EncounterBaseline } from "../models/types";
+import type { AppState, CampaignMember, EncounterBaseline } from "../models/types";
 import type { EncounterEvent } from "../engine/encounterEvents";
-import { applyEncounterEvent } from "../engine/applyEncounterEvent.ts";
+import { rebuildEncounterFromEvents } from "../engine/encounterEdits.ts";
 import { mapCampaignRows, type DbCampaignRow } from "../supabase/queries/campaigns.ts";
 import { mapPcRows, type DbPcRow } from "../supabase/queries/pcs.ts";
 import { mapEncounterRows, type DbEncounterRow } from "../supabase/queries/encounters.ts";
@@ -30,21 +30,6 @@ type BuildStateInput = {
   logEntries: DbLogRow[];
   seed?: AppState;
 };
-
-function rebuildEncounterFromEvents(
-  baseline: EncounterBaseline,
-  eventLog: EncounterEvent[]
-): Encounter {
-  const projected = eventLog.reduce(applyEncounterEvent, {
-    ...baseline,
-    eventLog: [],
-  });
-  return {
-    ...projected,
-    eventLog,
-    eventLogBase: baseline,
-  };
-}
 
 export function buildStateFromRows(input: BuildStateInput): AppState {
   const base: AppState =

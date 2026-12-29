@@ -38,7 +38,7 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | D&D Beyond importer | ✅ Done | URL import + `persistToCloud`/`importSource`/`importId` fields on Pc |
 | Cloud save | ✅ Done | Row-level sync with a local ledger; save status in the nav; custom monsters included |
 | Landing page redesign | ✅ Done | StatTile, CommandCard, active encounter banner, command deck |
-| Combat CSS tokens | ✅ Done | All `--combat-*` and `--diff-*` tokens defined in `:root` (light + dark) |
+| Combat CSS tokens | ✅ Done | `--combat-*` tokens derive from the theme tokens, so the combat screen follows light and dark mode |
 | Export / session log | 📋 Planned | Log entries exist; no export UI |
 
 ---
@@ -245,6 +245,7 @@ COMBAT_STARTED
 COMBAT_STOPPED
 PARTICIPANT_ADDED      (participant data)
 PARTICIPANT_REMOVED    (participantId)
+PARTICIPANT_UPDATED    (participantId, changes: name|ac|maxHp|currentHp|visual)
 ROUND_SET              (value)
 TURN_ADVANCED          (direction: 1 | -1)
 INITIATIVE_SET         (participantId, value)
@@ -259,6 +260,8 @@ ROLL_RECORDED          (mode, context, formula, rawRolls, total)
 ```
 
 ### Undo
+- Edit participants outside live events only through `encounterEdits.ts`: before the first event it changes `eventLogBase`, afterwards it appends an event. Writing to `participants` alone is lost on the next load.
+- Turn order skips defeated creatures (0 HP monsters/NPCs, PCs with 3 failed death saves). A dying PC keeps its turn for death saves.
 - Undo pops the last event from the log and rebuilds from base snapshot
 - No partial hidden rollbacks
 - Prefer boring, predictable undo over clever partial rollback
