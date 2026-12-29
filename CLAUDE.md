@@ -34,6 +34,7 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | Role per campaign | ✅ Done | `/campaigns` lists campaigns you lead and campaigns you play in; the role follows the open campaign. No global role, no PIN |
 | Character sheet UI | ✅ Done | Full pen-and-paper style sheet: Overview, Skills, Combat, Bio, Rolls tabs |
 | Death save tracking | ✅ Done | `DEATH_SAVES_SET` event; 3-success/3-failure circle UI in combat inspector |
+| Attack rolls | ✅ Done | `AttackRoller` in the DM inspector and on the player encounter page: app rolls (animated dice) or own dice with tips, choice of target. Rules in `engine/attacks.ts`; monster attacks are read from the stat block text |
 | Inspiration (combat) | ✅ Done | `Zap` pip on PC combatant rows; DM grants/removes with one tap; writes to PC state |
 | Mobile nav | ✅ Done | Secondary links (Bestiary, Campaigns, Notes, Log) in mobile dropdown |
 | D&D Beyond importer | ✅ Done | URL import + `persistToCloud`/`importSource`/`importId` fields on Pc |

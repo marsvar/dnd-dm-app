@@ -6,11 +6,13 @@ import { Button, ConditionPicker, FieldLabel, HpBar, Input, Textarea } from "../
 import { DeathSaveTracker } from "../../components/DeathSaveTracker";
 import { ParticipantAvatar } from "../../components/ParticipantAvatar";
 import { useAppStore } from "../../lib/store/appStore";
-import { resolveParticipantSource } from "../../lib/engine/participantHelpers";
+import { attackFromWeapon, splitMonsterActions } from "../../lib/engine/attacks";
+import { isDefeated, resolveParticipantSource } from "../../lib/engine/participantHelpers";
 import {
   formatMod, getAbilityMod, getPassivePerception, getSaveTotal,
 } from "../../lib/engine/pcEngine";
 import { SRD_CONDITIONS } from "../../lib/data/srd";
+import { AttackPanel } from "./AttackPanel";
 import type { Encounter, EncounterParticipant, Monster, Pc } from "../../lib/models/types";
 
 const ABILITIES = ["str", "dex", "con", "int", "wis", "cha"] as const;
@@ -19,9 +21,10 @@ interface Props {
   encounter: Encounter;
   pinnedId: string | null;
   onUnpin: () => void;
+  onDamage: (participantId: string, amount: number) => void;
 }
 
-export function CombatInspector({ encounter, pinnedId, onUnpin }: Props) {
+export function CombatInspector({ encounter, pinnedId, onUnpin, onDamage }: Props) {
   const participantId = pinnedId ?? encounter.activeParticipantId;
   const participant = encounter.participants.find((p) => p.id === participantId);
 
@@ -40,22 +43,26 @@ export function CombatInspector({ encounter, pinnedId, onUnpin }: Props) {
       participant={participant}
       isPinned={pinnedId !== null}
       onUnpin={onUnpin}
+      onDamage={onDamage}
     />
   );
 }
 
 function ParticipantDetails({
-  encounter, participant: p, isPinned, onUnpin,
+  encounter, participant: p, isPinned, onUnpin, onDamage,
 }: {
   encounter: Encounter;
   participant: EncounterParticipant;
   isPinned: boolean;
   onUnpin: () => void;
+  onDamage: (participantId: string, amount: number) => void;
 }) {
   const { dispatchEncounterEvent, removeEncounterParticipant, state } = useAppStore();
   const source = resolveParticipantSource(p, state.pcs, state.monsters);
   const pc = source && p.kind === "pc" ? (source as Pc) : null;
   const monster = source && p.kind === "monster" ? (source as Monster) : null;
+  const actions = splitMonsterActions(monster?.actions ?? []);
+  const attacks = pc ? pc.weapons.map(attackFromWeapon) : actions.attacks;
   const isActive = p.id === encounter.activeParticipantId;
 
   const dispatch = (event: Parameters<typeof dispatchEncounterEvent>[1]) =>
@@ -99,7 +106,15 @@ function ParticipantDetails({
             />
           </div>
         )}
-        <div className="mt-3 grid grid-cols-2 gap-3">
+      </Section>
+
+      {!isDefeated(p) && (
+        <Section title="Attack">
+          <AttackPanel encounter={encounter} attacker={p} attacks={attacks} onDamage={onDamage} />
+        </Section>
+      )}
+      <Section>
+        <div className="grid grid-cols-2 gap-3">
           <NumberField
             id={`temp-${p.id}`} label="Temp HP" value={p.tempHp}
             onCommit={(value) => dispatch({ t: "TEMP_HP_SET", participantId: p.id, value })}
@@ -111,8 +126,8 @@ function ParticipantDetails({
         </div>
       </Section>
 
-      {monster && Boolean(monster.actions?.length) && (
-        <Section title="Actions"><Lines items={monster.actions!} /></Section>
+      {actions.other.length > 0 && (
+        <Section title="Other actions"><Lines items={actions.other} /></Section>
       )}
       {monster && Boolean(monster.traits?.length) && (
         <Section title="Traits"><Lines items={monster.traits!} /></Section>

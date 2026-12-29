@@ -15,6 +15,7 @@ import { useAppStore } from "../../lib/store/appStore";
 import { usePlayerSession } from "../../lib/store/usePlayerSession";
 import { getRunningEncounter } from "../../lib/engine/encounterSelectors";
 import { useCampaignPlayerView } from "../../lib/player/useCampaignPlayerView";
+import { DiceRoll } from "../../components/DiceRoll";
 import { useRecordRoll } from "../../lib/player/useRecordRoll";
 import { PlayerShell } from "../../components/PlayerShell";
 import {
@@ -1219,11 +1220,13 @@ function RollsTab({
   const [mode, setMode] = useState<"digital" | "manual">("digital");
   const [manualValue, setManualValue] = useState("");
   const [lastRoll, setLastRoll] = useState<number | null>(null);
+  const [rollCount, setRollCount] = useState(0);
   const [pendingConfirm, setPendingConfirm] = useState(false);
 
   function rollD20() {
     const result = Math.floor(Math.random() * 20) + 1;
     setLastRoll(result);
+    setRollCount((n) => n + 1);
     setPendingConfirm(true);
   }
 
@@ -1322,14 +1325,12 @@ function RollsTab({
         {mode === "digital" && (
           pendingConfirm && lastRoll !== null ? (
             <div className="flex items-center gap-3">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-accent bg-accent/10">
-                <span className="font-mono text-2xl font-bold text-accent">{lastRoll}</span>
-              </div>
+              <DiceRoll key={rollCount} dice={[{ sides: 20, value: lastRoll }]} className="shrink-0" />
               <div className="flex flex-1 gap-2">
                 <Button className="flex-1 text-xs" onClick={() => recordRoll(lastRoll, "digital")}>
                   Record
                 </Button>
-                <Button variant="ghost" className="text-xs" onClick={() => { setLastRoll(null); setPendingConfirm(false); }}>
+                <Button variant="ghost" className="text-xs" onClick={rollD20}>
                   Reroll
                 </Button>
               </div>

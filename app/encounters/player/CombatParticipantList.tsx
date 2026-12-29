@@ -1,6 +1,6 @@
 // app/encounters/player/CombatParticipantList.tsx
 "use client";
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback } from "react";
 import { Plus } from "lucide-react";
 import { CombatParticipantRow } from "../../components/CombatParticipantRow";
 import { Button } from "../../components/ui";
@@ -13,37 +13,22 @@ interface Props {
   encounter: Encounter;
   pinnedInspectorId: string | null;
   onPin: (id: string | null) => void;
+  onDamage: (participantId: string, amount: number) => void;
+  /** A concentration check to call for, on the row of whoever took the damage. */
+  nudge: { id: string; dc: number } | null;
 }
-
-const NUDGE_MS = 6000;
 
 const byInitiative = (a: EncounterParticipant, b: EncounterParticipant) =>
   (b.initiative ?? -Infinity) - (a.initiative ?? -Infinity) || a.name.localeCompare(b.name);
 
-export function CombatParticipantList({ encounter, pinnedInspectorId, onPin }: Props) {
+export function CombatParticipantList({ encounter, pinnedInspectorId, onPin, onDamage, nudge }: Props) {
   const { dispatchEncounterEvent, updatePc, state } = useAppStore();
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
-  const [nudge, setNudge] = useState<{ id: string; dc: number } | null>(null);
-  const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => () => {
-    if (nudgeTimer.current) clearTimeout(nudgeTimer.current);
-  }, []);
 
   const handlePin = useCallback((id: string) => {
     onPin(pinnedInspectorId === id ? null : id);
   }, [pinnedInspectorId, onPin]);
-
-  const handleDamage = useCallback((participantId: string, amount: number) => {
-    const participant = encounter.participants.find((p) => p.id === participantId);
-    dispatchEncounterEvent(encounter.id, { t: "DAMAGE_APPLIED", participantId, amount });
-    if (participant?.concentrating) {
-      if (nudgeTimer.current) clearTimeout(nudgeTimer.current);
-      setNudge({ id: participantId, dc: Math.max(10, Math.floor(amount / 2)) });
-      nudgeTimer.current = setTimeout(() => setNudge(null), NUDGE_MS);
-    }
-  }, [encounter.id, encounter.participants, dispatchEncounterEvent]);
 
   const handleHeal = useCallback((participantId: string, amount: number) => {
     dispatchEncounterEvent(encounter.id, { t: "HEAL_APPLIED", participantId, amount });
@@ -66,7 +51,7 @@ export function CombatParticipantList({ encounter, pinnedInspectorId, onPin }: P
         onExpand={setExpandedRowId}
         onCollapse={() => setExpandedRowId(null)}
         onPin={handlePin}
-        onDamage={handleDamage}
+        onDamage={onDamage}
         onHeal={handleHeal}
         onDeathSaves={(value: DeathSaves) =>
           dispatchEncounterEvent(encounter.id, {
