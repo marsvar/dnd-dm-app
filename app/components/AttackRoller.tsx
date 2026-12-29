@@ -11,10 +11,9 @@ import { Dices, X } from "lucide-react";
 import {
   attackFormula, attackOutcome, damageDiceFor, damageTotal, diceRange, formatDamage, formatDice,
   keptD20, neededToHit, rollDice,
-  type Attack, type AttackOutcome, type RolledDie, type RollStyle,
+  type Attack, type AttackOutcome, type AttackResult, type RolledDie, type RollStyle,
 } from "../lib/engine/attacks";
 import { formatMod } from "../lib/engine/pcEngine";
-import type { PlayerRoll } from "../lib/player/useRecordRoll";
 import { useStoredValue } from "../lib/store/useStoredValue";
 import { DiceRoll } from "./DiceRoll";
 import { Button, FieldLabel, Input, Select, cn } from "./ui";
@@ -41,7 +40,10 @@ type AppRoll = {
 
 interface Props {
   attacks: Attack[];
-  onRecord: (roll: PlayerRoll) => void;
+  /** Called once for each finished attack, before any damage is applied. */
+  onAttack: (result: AttackResult) => void;
+  /** Saves an attack without applying it. Players send it to the DM. */
+  saveLabel?: string;
   targets?: AttackTarget[];
   /** Only the DM applies damage. */
   onDamage?: (targetId: string, amount: number) => void;
@@ -55,7 +57,7 @@ export function useDiceMode() {
 }
 
 export function AttackRoller({
-  attacks, onRecord, targets, onDamage, onRemove, removableIds = [],
+  attacks, onAttack, saveLabel = "Save roll", targets, onDamage, onRemove, removableIds = [],
 }: Props) {
   const [mode, setMode] = useDiceMode();
   const [style, setStyle] = useState<RollStyle>("normal");
@@ -65,8 +67,9 @@ export function AttackRoller({
   const targetFieldId = useId();
 
   const target = targets?.find((t) => t.id === targetId) ?? null;
-  const context = (attack: Attack, what: string) =>
-    `${attack.name} ${what}${target ? ` vs ${target.name}` : ""}`;
+  const resultBase = (attack: Attack) => ({
+    name: attack.name, targetId: target?.id ?? null, targetName: target?.name ?? null,
+  });
 
   const rollInApp = (attack: Attack) => {
     const d20s =
@@ -78,16 +81,17 @@ export function AttackRoller({
     const damageDice = rollDice(damage.dice, Math.random);
     setRoll((prev) => ({ key: (prev?.key ?? 0) + 1, attack, style, d20s, damageDice }));
 
-    if (attack.toHit !== null && kept !== null) {
-      onRecord({
-        mode: "digital", context: context(attack, "attack"),
-        formula: attackFormula(attack.toHit, style), rawRolls: d20s, total: kept + attack.toHit,
-      });
-    }
-    onRecord({
-      mode: "digital", context: context(attack, "damage"),
-      formula: formatDamage(damage), rawRolls: damageDice.map((d) => d.value),
-      total: damageTotal(damage, sum(damageDice)),
+    onAttack({
+      ...resultBase(attack),
+      mode: "digital",
+      attack: attack.toHit === null || kept === null
+        ? null
+        : { formula: attackFormula(attack.toHit, style), rawRolls: d20s, total: kept + attack.toHit, d20: kept },
+      damage: {
+        formula: formatDamage(damage),
+        rawRolls: damageDice.map((d) => d.value),
+        total: damageTotal(damage, sum(damageDice)),
+      },
     });
   };
 
@@ -176,9 +180,8 @@ export function AttackRoller({
                   style={style}
                   target={target}
                   onDamage={onDamage}
-                  onRecord={(what, entry) =>
-                    onRecord({ mode: "manual", context: context(attack, what), ...entry })
-                  }
+                  saveLabel={saveLabel}
+                  onAttack={(rolls) => onAttack({ ...resultBase(attack), mode: "manual", ...rolls })}
                 />
               )}
             </li>
@@ -198,7 +201,7 @@ const OUTCOME_TEXT: Record<AttackOutcome, string> = {
   unknown: "",
 };
 
-function Outcome({ outcome, target }: { outcome: AttackOutcome; target: AttackTarget | null }) {
+export function Outcome({ outcome, ac }: { outcome: AttackOutcome; ac: number | null }) {
   if (outcome === "unknown") return null;
   return (
     <span
@@ -208,7 +211,7 @@ function Outcome({ outcome, target }: { outcome: AttackOutcome; target: AttackTa
       )}
     >
       {OUTCOME_TEXT[outcome]}
-      {outcome !== "critical" && target?.ac != null && ` (AC ${target.ac})`}
+      {outcome !== "critical" && ac !== null && ` (AC ${ac})`}
     </span>
   );
 }
@@ -247,7 +250,7 @@ function AppRollResult({
           <span className={cn("text-sm text-muted", outcome === "miss" && "opacity-60")}>
             Damage <b className="font-mono text-xl text-foreground">{damage}</b>
           </span>
-          <Outcome outcome={outcome} target={target} />
+          <Outcome outcome={outcome} ac={target?.ac ?? null} />
         </div>
         {onDamage && (
           <ApplyDamage amount={damage} target={target} isMiss={outcome === "miss"} onDamage={onDamage} />
@@ -296,15 +299,14 @@ function ApplyDamage({
   );
 }
 
-type OwnEntry = Pick<PlayerRoll, "formula" | "rawRolls" | "total">;
-
 function OwnDiceForm({
-  attack, style, target, onRecord, onDamage,
+  attack, style, target, saveLabel, onAttack, onDamage,
 }: {
   attack: Attack;
   style: RollStyle;
   target: AttackTarget | null;
-  onRecord: (what: "attack" | "damage", entry: OwnEntry) => void;
+  saveLabel: string;
+  onAttack: (rolls: Pick<AttackResult, "attack" | "damage">) => void;
   onDamage?: (targetId: string, amount: number) => void;
 }) {
   const [d20Text, setD20Text] = useState("");
@@ -329,19 +331,19 @@ function OwnDiceForm({
   const { bonus } = attack.damage;
 
   const finish = (dealt: number | null) => {
-    if (toHit !== null && isD20Valid) {
-      onRecord("attack", { formula: attackFormula(toHit, style), rawRolls: [d20], total: d20 + toHit });
-    }
-    if (dealt !== null && damage !== null) {
-      onRecord("damage", {
-        formula: formatDamage({ dice, bonus }), rawRolls: isDamageValid ? [diceSum] : [], total: damage,
-      });
-    }
+    onAttack({
+      attack: toHit !== null && isD20Valid
+        ? { formula: attackFormula(toHit, style), rawRolls: [d20], total: d20 + toHit, d20 }
+        : null,
+      damage: dealt !== null && damage !== null
+        ? { formula: formatDamage({ dice, bonus }), rawRolls: isDamageValid ? [diceSum] : [], total: damage }
+        : null,
+    });
     if (dealt !== null && target && onDamage) {
       onDamage(target.id, dealt);
       setDone(`${dealt} damage applied to ${target.name}.`);
     } else {
-      setDone(dealt === null && outcome === "miss" ? "Miss saved." : "Roll saved.");
+      setDone("Done. Enter new numbers to attack again.");
     }
     setD20Text("");
     setDamageText("");
@@ -385,7 +387,7 @@ function OwnDiceForm({
             isD20Valid && (
               <>
                 <b className="font-mono text-xl text-foreground">{d20 + toHit}</b>{" "}
-                <Outcome outcome={outcome} target={target} />
+                <Outcome outcome={outcome} ac={target?.ac ?? null} />
               </>
             )
           }
@@ -439,7 +441,7 @@ function OwnDiceForm({
             </>
           ) : (
             <Button type="submit" disabled={!hasEntry} className="min-h-11 flex-1 disabled:opacity-40">
-              {isMissOnly ? "Save miss" : "Save roll"}
+              {isMissOnly && onDamage ? "Save miss" : saveLabel}
             </Button>
           )}
         </div>

@@ -12,6 +12,7 @@ import { PrepPhase } from "./PrepPhase";
 import { CombatHeader, TurnControls, useCombatShortcuts } from "./CombatHeader";
 import { CombatParticipantList } from "./CombatParticipantList";
 import { CombatInspector } from "./CombatInspector";
+import { PlayerAttackInbox } from "./PlayerAttackInbox";
 import { useCombatDamage } from "./useCombatDamage";
 import type { Encounter } from "../../lib/models/types";
 
@@ -173,13 +174,18 @@ function EncounterRunner() {
             onEndEncounter={() => setIsEndEncounterOpen(true)}
           />
           <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_400px]">
-            <CombatParticipantList
-              encounter={selectedEncounter}
-              pinnedInspectorId={pinnedInspectorId}
-              onPin={setPinnedInspectorId}
-              onDamage={dealDamage}
-              nudge={nudge}
-            />
+            <div className="flex min-h-0 flex-col">
+              <PlayerAttackInbox encounter={selectedEncounter} onDamage={dealDamage} />
+              <div className="min-h-0 flex-1">
+                <CombatParticipantList
+                  encounter={selectedEncounter}
+                  pinnedInspectorId={pinnedInspectorId}
+                  onPin={setPinnedInspectorId}
+                  onDamage={dealDamage}
+                  nudge={nudge}
+                />
+              </div>
+            </div>
             {/* Desktop inspector panel — hidden on mobile */}
             {!isMobile && (
               <aside aria-label="Combatant details" className="min-h-0 border-l border-combat-border">

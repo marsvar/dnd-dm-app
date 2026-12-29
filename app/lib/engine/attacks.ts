@@ -149,3 +149,70 @@ export const rollDice = (dice: DiceTerm[], random: () => number): RolledDie[] =>
       value: Math.floor(random() * d.sides) + 1,
     }))
   );
+
+export type DiceResult = { formula: string; rawRolls: number[]; total: number };
+
+/** One attack as it was rolled, before anyone decides what it does to the target. */
+export type AttackResult = {
+  mode: "digital" | "manual";
+  name: string;
+  targetId: string | null;
+  targetName: string | null;
+  /** `d20` is the die that counts, so a natural 1 or 20 can be told apart. */
+  attack: (DiceResult & { d20: number }) | null;
+  damage: DiceResult | null;
+};
+
+/** The attack and damage rolls as separate entries for the combat log. */
+export function rollsOf(result: AttackResult) {
+  const { mode, name, targetName, attack, damage } = result;
+  const entry = (what: string, { formula, rawRolls, total }: DiceResult) => ({
+    mode, formula, rawRolls, total,
+    context: `${name} ${what}${targetName ? ` vs ${targetName}` : ""}`,
+  });
+  return [
+    ...(attack ? [entry("attack", attack)] : []),
+    ...(damage ? [entry("damage", damage)] : []),
+  ];
+}
+
+/** Judges a finished attack against the target's AC. */
+export const resultOutcome = ({ attack }: AttackResult, ac: number | null): AttackOutcome =>
+  attack ? attackOutcome(attack.d20, attack.total - attack.d20, ac) : "unknown";
+
+/**
+ * Reads an attack another player's browser sent. It is outside our control, so anything
+ * malformed is dropped and lengths and numbers are kept within reason.
+ */
+export function parseAttackResult(value: unknown): AttackResult | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const text = (x: unknown) => (typeof x === "string" && x ? x.slice(0, 80) : null);
+  const dice = (x: unknown): DiceResult | null => {
+    if (!x || typeof x !== "object") return null;
+    const { formula, rawRolls, total } = x as Record<string, unknown>;
+    if (!Number.isInteger(total) || Math.abs(total as number) > 999) return null;
+    return {
+      formula: text(formula) ?? "",
+      rawRolls: Array.isArray(rawRolls) ? rawRolls.filter((n) => Number.isInteger(n)).slice(0, 100) : [],
+      total: total as number,
+    };
+  };
+  const name = text(v.name);
+  const d20 = (v.attack as { d20?: unknown } | null)?.d20;
+  const roll = dice(v.attack);
+  const attack =
+    roll && Number.isInteger(d20) && (d20 as number) >= 1 && (d20 as number) <= 20
+      ? { ...roll, d20: d20 as number }
+      : null;
+  const damage = dice(v.damage);
+  if (!name || (!attack && !damage)) return null;
+  return {
+    mode: v.mode === "manual" ? "manual" : "digital",
+    name,
+    targetId: text(v.targetId),
+    targetName: text(v.targetName),
+    attack,
+    damage: damage && { ...damage, total: Math.max(0, damage.total) },
+  };
+}

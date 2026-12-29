@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
 import { AttackRoller, type AttackTarget } from "../../components/AttackRoller";
 import { Button, FieldLabel, Input } from "../../components/ui";
-import { formatDamage, parseDamage, type Attack } from "../../lib/engine/attacks";
+import { formatDamage, parseDamage, rollsOf, type Attack } from "../../lib/engine/attacks";
 import { isDefeated } from "../../lib/engine/participantHelpers";
 import { formatMod } from "../../lib/engine/pcEngine";
 import { useAppStore } from "../../lib/store/appStore";
@@ -47,9 +47,11 @@ export function AttackPanel({ encounter, attacker, attacks, onDamage }: Props) {
         attacks={[...attacks, ...own]}
         targets={targets}
         onDamage={onDamage}
-        onRecord={(roll) =>
-          dispatchEncounterEvent(encounter.id, { t: "ROLL_RECORDED", actorId: attacker.id, ...roll })
-        }
+        onAttack={(result) => {
+          for (const roll of rollsOf(result)) {
+            dispatchEncounterEvent(encounter.id, { t: "ROLL_RECORDED", actorId: attacker.id, ...roll });
+          }
+        }}
         removableIds={own.map((a) => a.id)}
         onRemove={(id) => setExtras({ ...extras, [creatureKey]: own.filter((a) => a.id !== id) })}
       />

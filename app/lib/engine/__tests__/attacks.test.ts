@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   attackFormula, attackFromWeapon, attackOutcome, damageDiceFor, damageTotal, formatDamage,
-  keptD20, neededToHit, parseDamage, parseMonsterAttack, rollDice, splitMonsterActions,
+  keptD20, neededToHit, parseAttackResult, parseDamage, parseMonsterAttack, resultOutcome, rollDice,
+  rollsOf, splitMonsterActions,
 } from "../attacks.ts";
 import { seedState } from "../../data/srd.ts";
 
@@ -82,4 +83,26 @@ test("rollDice stays within each die", () => {
   const dice = [{ count: 2, sides: 6 }, { count: 1, sides: 4 }];
   assert.deepEqual(rollDice(dice, () => 0).map((d) => d.value), [1, 1, 1]);
   assert.deepEqual(rollDice(dice, () => 0.9999).map((d) => d.value), [6, 6, 4]);
+});
+
+const sent = {
+  mode: "manual", name: "Mace", targetId: "p1", targetName: "Ogre",
+  attack: { formula: "1d20+5", rawRolls: [12], total: 17, d20: 12 },
+  damage: { formula: "1d6", rawRolls: [4], total: 4 },
+};
+
+test("an attack that was sent reads back unchanged and is judged by AC", () => {
+  const result = parseAttackResult(JSON.parse(JSON.stringify(sent)))!;
+  assert.deepEqual(result, sent);
+  assert.equal(resultOutcome(result, 17), "hit");
+  assert.equal(resultOutcome(result, 18), "miss");
+  assert.deepEqual(rollsOf(result).map((r) => r.context), ["Mace attack vs Ogre", "Mace damage vs Ogre"]);
+});
+
+test("parseAttackResult drops what a tampered browser could send", () => {
+  assert.equal(parseAttackResult(null), null);
+  assert.equal(parseAttackResult({ ...sent, name: 3 }), null);
+  assert.equal(parseAttackResult({ ...sent, attack: { ...sent.attack, d20: 21 }, damage: { total: 1e9 } }), null);
+  assert.equal(parseAttackResult({ ...sent, damage: { ...sent.damage, total: -5 } })!.damage!.total, 0);
+  assert.equal(parseAttackResult({ ...sent, name: "x".repeat(500) })!.name.length, 80);
 });

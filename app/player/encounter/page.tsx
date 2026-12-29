@@ -22,11 +22,12 @@ import { usePlayerSession } from "../../lib/store/usePlayerSession";
 import { useCampaignPlayerView } from "../../lib/player/useCampaignPlayerView";
 import { cueClass } from "../../lib/player/playerCue";
 import { useRecordRoll, type PlayerRoll } from "../../lib/player/useRecordRoll";
+import { useSendAttack } from "../../lib/player/useSendAttack";
 import { PlayerShell } from "../../components/PlayerShell";
 import { Button, Card, HpBar, ConditionChip, Input, Pill, cn } from "../../components/ui";
 import { ParticipantAvatar } from "../../components/ParticipantAvatar";
 import type { DeathSaves, ParticipantVisual } from "../../lib/models/types";
-import { attackFromWeapon } from "../../lib/engine/attacks";
+import { attackFromWeapon, rollsOf } from "../../lib/engine/attacks";
 import { AttackRoller } from "../../components/AttackRoller";
 import { DiceRoll } from "../../components/DiceRoll";
 import { Dices, Shield, Swords } from "lucide-react";
@@ -167,6 +168,10 @@ export default function PlayerEncounterPage() {
     [state.pcs, selectedPcId]
   );
   const recordRoll = useRecordRoll(myPc, localEncounter?.id ?? null, campaignId);
+
+  const sendAttack = useSendAttack({
+    campaignId, pcId: selectedPcId, encounterId: snapshotEncounter?.id ?? null,
+  });
 
   // Sorted initiative order
   const sorted = useMemo(() => {
@@ -337,8 +342,23 @@ export default function PlayerEncounterPage() {
               <AttackRoller
                 attacks={myPc.weapons.map(attackFromWeapon)}
                 targets={targets}
-                onRecord={recordRoll}
+                saveLabel={localEncounter ? "Save roll" : "Send to DM"}
+                onAttack={(result) => {
+                  rollsOf(result).forEach(recordRoll);
+                  // The DM's own device already has the encounter.
+                  if (!localEncounter) void sendAttack.send(result);
+                }}
               />
+              <div role="status" className="mt-2 min-h-6 text-sm text-muted">
+                {sendAttack.status === "sending" && "Sending to your DM…"}
+                {sendAttack.status === "sent" && "Sent to your DM."}
+                {sendAttack.status === "failed" && (
+                  <span className="flex items-center gap-2 font-semibold text-hp-low">
+                    Your DM did not get the attack.
+                    <Button variant="outline" className="min-h-11" onClick={sendAttack.retry}>Send again</Button>
+                  </span>
+                )}
+              </div>
             </div>
           )}
         </Card>
