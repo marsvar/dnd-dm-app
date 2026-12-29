@@ -7,13 +7,19 @@ import {
   Checkbox,
   cn,
   ConditionChip,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
   FieldLabel,
   HpBar,
   Input,
-  Pill,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   Textarea,
 } from "./ui";
-import { ParticipantAvatar } from "./ParticipantAvatar";
 import {
   ABILITY_ABBREV,
   ALL_SKILLS,
@@ -34,13 +40,11 @@ import { ChevronDown, Upload, X } from "lucide-react";
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-type Tab = "combat" | "abilities" | "background";
-
-interface PcCardProps {
+interface PcDetailsProps {
   pc: Pc;
   onUpdate: (updates: Partial<Pc>) => void;
   onRemove: () => void;
-  /** Always visible below the name: who plays this character. */
+  /** Always visible above the tabs: who plays this character. */
   player?: ReactNode;
 }
 
@@ -70,15 +74,6 @@ function makeUpdate(pc: Pc, onUpdate: (u: Partial<Pc>) => void) {
 // Sub-components
 // ---------------------------------------------------------------------------
 
-function StatBadge({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="flex flex-col items-center rounded-lg border border-black/10 bg-surface-strong px-2 py-1 min-w-[2.75rem]">
-      <span className="text-[0.6rem] uppercase tracking-widest text-muted leading-none">{label}</span>
-      <span className="font-mono text-sm font-bold text-foreground leading-tight mt-0.5">{value}</span>
-    </div>
-  );
-}
-
 function AbilityBlock({
   abilityKey,
   score,
@@ -90,7 +85,7 @@ function AbilityBlock({
 }) {
   const mod = getAbilityMod(score);
   return (
-    <div className="flex flex-col items-center gap-1 rounded-2xl border border-black/10 bg-surface-strong p-2 text-center">
+    <div className="flex flex-col items-center gap-1 rounded-lg border border-line bg-surface-strong p-2 text-center">
       <p className="text-[0.6rem] uppercase tracking-[0.2em] text-muted">
         {ABILITY_ABBREV[abilityKey]}
       </p>
@@ -101,7 +96,7 @@ function AbilityBlock({
         type="number"
         value={score}
         onChange={(e) => onChange(Number(e.target.value) || 0)}
-        className="w-12 rounded-lg border border-black/10 bg-surface px-1 py-0.5 text-center text-sm font-mono text-foreground outline-none focus:border-accent focus:ring-1 focus:ring-[var(--ring)]"
+        className="w-12 rounded-lg border border-line bg-surface px-1 py-0.5 text-center text-sm font-mono text-foreground outline-none focus:border-accent focus:ring-1 focus:ring-[var(--ring)]"
       />
     </div>
   );
@@ -167,7 +162,7 @@ function ImageUploader({
           <img
             src={currentUrl}
             alt={pc.name}
-            className="h-20 w-20 rounded-xl border border-black/10 object-cover shrink-0"
+            className="h-20 w-20 rounded-lg border border-line object-cover shrink-0"
           />
           <div className="flex flex-col gap-2">
             <button
@@ -195,7 +190,7 @@ function ImageUploader({
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
-          className="mt-1.5 flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-black/15 bg-surface p-6 text-center transition hover:border-accent/50 hover:bg-surface-strong"
+          className="mt-1.5 flex w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-line bg-surface p-6 text-center transition hover:border-accent/50 hover:bg-surface-strong"
         >
           <Upload className="h-5 w-5 text-muted" />
           <span className="text-sm text-muted">Click to upload image</span>
@@ -283,7 +278,7 @@ function CombatTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => void })
       </div>
 
       {/* Combat stats */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 @md:grid-cols-4">
         <div>
           <FieldLabel>AC</FieldLabel>
           <Input
@@ -294,7 +289,7 @@ function CombatTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => void })
         </div>
         <div>
           <FieldLabel>Initiative</FieldLabel>
-          <div className="flex h-9 items-center rounded-xl border border-black/10 bg-surface-strong px-3 text-sm font-mono font-bold text-foreground">
+          <div className="flex h-9 items-center rounded-lg border border-line bg-surface-strong px-3 text-sm font-mono font-bold text-foreground">
             {formatMod(initBonus)}
             <span className="ml-1.5 text-xs font-normal text-muted">(DEX)</span>
           </div>
@@ -310,7 +305,7 @@ function CombatTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => void })
       </div>
 
       {/* Passive Perception */}
-      <div className="flex items-center gap-3 rounded-xl border border-black/10 bg-surface-strong px-3 py-2">
+      <div className="flex items-center gap-3 rounded-lg border border-line bg-surface-strong px-3 py-2">
         <span className="text-xs uppercase tracking-widest text-muted">Passive Perception</span>
         <span className="font-mono text-xl font-bold text-foreground">{getPassivePerception(pc)}</span>
         <span className="text-xs text-muted/60">(auto)</span>
@@ -372,7 +367,7 @@ function AbilitiesTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => void
   const passivePerc = getPassivePerception(pc);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
+    <div className="grid gap-6 @lg:grid-cols-2">
       {/* ── Left: ability scores + saves ── */}
       <div className="space-y-4">
         <div className="grid grid-cols-3 gap-2">
@@ -389,7 +384,7 @@ function AbilitiesTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => void
         </div>
 
         {/* Proficiency bonus */}
-        <div className="rounded-xl border border-black/10 bg-surface-strong px-3 py-2">
+        <div className="rounded-lg border border-line bg-surface-strong px-3 py-2">
           <div className="flex items-center justify-between gap-3">
             <FieldLabel>Proficiency Bonus</FieldLabel>
             <label className="flex items-center gap-1.5 text-xs text-muted cursor-pointer">
@@ -447,7 +442,7 @@ function AbilitiesTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => void
                       onChange={(e) =>
                         update({ saveBonuses: { ...pc.saveBonuses, [key]: Number(e.target.value) || 0 } })
                       }
-                      className="w-10 rounded border border-black/10 bg-surface px-1 py-0.5 text-center text-xs font-mono text-foreground outline-none focus:border-accent"
+                      className="w-10 rounded border border-line bg-surface px-1 py-0.5 text-center text-xs font-mono text-foreground outline-none focus:border-accent"
                     />
                   </div>
                 </div>
@@ -459,7 +454,7 @@ function AbilitiesTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => void
 
       {/* ── Right: skills ── */}
       <div>
-        <div className="mb-3 flex items-center justify-between rounded-xl border border-black/10 bg-surface-strong px-3 py-2">
+        <div className="mb-3 flex items-center justify-between rounded-lg border border-line bg-surface-strong px-3 py-2">
           <span className="text-xs font-semibold uppercase tracking-widest text-muted">Passive Perception</span>
           <span className="font-mono text-xl font-bold text-foreground">{passivePerc}</span>
         </div>
@@ -534,7 +529,7 @@ function BackgroundTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => voi
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 @lg:grid-cols-2">
         <div className="space-y-3">
           <ImageUploader pc={pc} update={update} />
           <div>
@@ -594,7 +589,7 @@ function BackgroundTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => voi
       </div>
 
       {/* ── Collapsible: Personality & Currency ── */}
-      <div className="rounded-xl border border-black/10 overflow-hidden">
+      <div className="rounded-lg border border-line overflow-hidden">
         <button
           type="button"
           onClick={() => setShowMore((v) => !v)}
@@ -610,9 +605,9 @@ function BackgroundTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => voi
         </button>
 
         {showMore && (
-          <div className="space-y-3 border-t border-black/10 p-3">
+          <div className="space-y-3 border-t border-line p-3">
             {/* Personality traits grid */}
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-3 @lg:grid-cols-2">
               <div>
                 <FieldLabel>Personality Traits</FieldLabel>
                 <Textarea
@@ -683,168 +678,64 @@ function BackgroundTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => voi
 }
 
 // ---------------------------------------------------------------------------
-// PcCard — main export
+// PcDetails: everything about one character, for the panel beside the party list
 // ---------------------------------------------------------------------------
-export function PcCard({ pc, onUpdate, onRemove, player }: PcCardProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [tab, setTab] = useState<Tab>("combat");
+export function PcDetails({ pc, onUpdate, onRemove, player }: PcDetailsProps) {
+  const [isRemoveOpen, setIsRemoveOpen] = useState(false);
   const update = makeUpdate(pc, onUpdate);
 
-  const initBonus = getInitiativeBonus(pc);
-  const passivePerc = getPassivePerception(pc);
-
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "combat", label: "Combat" },
-    { id: "abilities", label: "Abilities & Skills" },
-    { id: "background", label: "Background" },
-  ];
-
   return (
-    <div className="rounded-2xl border border-black/10 bg-surface overflow-hidden">
-      {/* ── Collapsed header (always visible) ── */}
-      <div
-        className="flex items-center gap-3 px-4 py-3 cursor-pointer select-none hover:bg-surface-strong transition-colors"
-        onClick={() => setExpanded((v) => !v)}
-        role="button"
-        aria-expanded={expanded}
-      >
-        {/* Avatar */}
-        <ParticipantAvatar
-          name={pc.name}
-          visual={pc.visual}
-          className={cn(
-            "h-11 w-11 shrink-0 rounded-full border border-black/10 bg-surface-strong object-cover text-sm font-semibold text-muted",
-            "flex items-center justify-center"
-          )}
-        />
-
-        {/* Name + HP */}
-        <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-            <span className="font-semibold text-foreground truncate">{pc.name}</span>
-            <span className="text-xs text-muted shrink-0">{pc.className} Lv {pc.level}</span>
-            {pc.race && (
-              <span className="text-xs text-muted/60 shrink-0">· {pc.race}</span>
-            )}
-          </div>
-          <div className="mt-1.5 flex items-center gap-2">
-            <HpBar current={pc.currentHp} max={pc.maxHp} className="h-1.5 w-24 shrink-0" />
-            <span className="text-xs font-mono text-muted">
-              {pc.currentHp}/{pc.maxHp} HP
-              {pc.tempHp > 0 && <span className="text-accent"> +{pc.tempHp}</span>}
-            </span>
-          </div>
-        </div>
-
-        {/* Stat pills */}
-        <div className="hidden sm:flex items-center gap-1.5 shrink-0">
-          <Pill label={`AC ${pc.ac}`} tone="stat" />
-          <Pill label={`Init ${formatMod(initBonus)}`} tone="stat" />
-          <Pill label={`PP ${passivePerc}`} tone="stat" />
-        </div>
-
-        {/* Conditions (collapsed, max 2) */}
-        {pc.conditions.length > 0 && (
-          <div className="hidden md:flex items-center gap-1 shrink-0">
-            {pc.conditions.slice(0, 2).map((c) => (
-              <ConditionChip key={c} label={c} />
-            ))}
-            {pc.conditions.length > 2 && (
-              <span className="rounded-full bg-surface-strong px-1.5 py-0.5 text-[0.65rem] font-semibold text-muted border border-black/10">
-                +{pc.conditions.length - 2}
-              </span>
-            )}
-          </div>
-        )}
-
-        {pc.inspiration && (
-          <span
-            title="Inspiration"
-            className="hidden sm:flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[0.65rem] font-bold text-surface shrink-0"
-          >
-            ★
-          </span>
-        )}
-
-        {/* Expand chevron */}
-        <ChevronDown
-          className={cn(
-            "h-4 w-4 text-muted transition-transform duration-200 shrink-0",
-            expanded && "rotate-180"
-          )}
-        />
+    <div className="@container space-y-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="min-w-0 flex-1 basis-40">
+          <span className="text-xs text-muted">Name</span>
+          <Input value={pc.name} onChange={(e) => update({ name: e.target.value })} />
+        </label>
+        <label className="min-w-0 flex-1 basis-28">
+          <span className="text-xs text-muted">Class</span>
+          <Input value={pc.className} onChange={(e) => update({ className: e.target.value })} />
+        </label>
+        <label className="w-20">
+          <span className="text-xs text-muted">Level</span>
+          <Input
+            type="number"
+            value={pc.level}
+            onChange={(e) => update({ level: Number(e.target.value) || 1 })}
+          />
+        </label>
+        <Button variant="outline" onClick={() => setIsRemoveOpen(true)}>Delete</Button>
       </div>
 
-      {player && <div className="border-t border-black/10 px-4 py-2">{player}</div>}
+      {player}
 
-      {/* ── Expanded content ── */}
-      {expanded && (
-        <>
-          {/* Remove button row */}
-          <div className="flex items-center justify-between border-t border-black/10 px-4 py-1.5">
-            <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
-              <label className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                Class:
-                <input
-                  value={pc.className}
-                  onChange={(e) => update({ className: e.target.value })}
-                  className="ml-0.5 bg-transparent text-foreground outline-none focus:underline focus:decoration-accent"
-                />
-              </label>
-              <label className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                Lv:
-                <input
-                  type="number"
-                  value={pc.level}
-                  onChange={(e) => update({ level: Number(e.target.value) || 1 })}
-                  className="ml-0.5 w-8 bg-transparent text-foreground outline-none focus:underline focus:decoration-accent"
-                />
-              </label>
-              <label className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                Name:
-                <input
-                  value={pc.name}
-                  onChange={(e) => update({ name: e.target.value })}
-                  className="ml-0.5 bg-transparent text-foreground outline-none focus:underline focus:decoration-accent"
-                />
-              </label>
-            </div>
+      <Tabs defaultValue="combat">
+        <TabsList>
+          <TabsTrigger value="combat">Combat</TabsTrigger>
+          <TabsTrigger value="abilities">Abilities &amp; Skills</TabsTrigger>
+          <TabsTrigger value="background">Background</TabsTrigger>
+        </TabsList>
+        <TabsContent value="combat" className="pt-4"><CombatTab pc={pc} update={update} /></TabsContent>
+        <TabsContent value="abilities" className="pt-4"><AbilitiesTab pc={pc} update={update} /></TabsContent>
+        <TabsContent value="background" className="pt-4"><BackgroundTab pc={pc} update={update} /></TabsContent>
+      </Tabs>
+
+      <Dialog open={isRemoveOpen} onOpenChange={setIsRemoveOpen}>
+        <DialogContent maxWidth="sm">
+          <DialogTitle>Delete {pc.name}?</DialogTitle>
+          <p className="mt-2 text-sm text-muted">
+            The character sheet is deleted for you and for the player. There is no undo.
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
             <Button
-              variant="outline"
-              className="shrink-0 text-xs px-2 py-0.5"
-              onClick={(e) => { e.stopPropagation(); onRemove(); }}
+              onClick={onRemove}
+              className="bg-[var(--btn-damage-bg)] text-[color:var(--btn-damage-fg)] hover:bg-[var(--btn-damage-bg)] hover:opacity-90"
             >
-              Remove PC
+              Delete character
             </Button>
           </div>
-
-          {/* Tabs */}
-          <div className="flex border-b border-black/10 px-4">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setTab(t.id); }}
-                className={cn(
-                  "pb-2 pr-5 text-sm transition",
-                  tab === t.id
-                    ? "border-b-2 border-accent font-semibold text-foreground"
-                    : "text-muted hover:text-foreground"
-                )}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Tab content */}
-          <div className="p-4">
-            {tab === "combat" && <CombatTab pc={pc} update={update} />}
-            {tab === "abilities" && <AbilitiesTab pc={pc} update={update} />}
-            {tab === "background" && <BackgroundTab pc={pc} update={update} />}
-          </div>
-        </>
-      )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

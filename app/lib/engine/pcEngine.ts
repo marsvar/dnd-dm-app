@@ -2,7 +2,7 @@
  * pcEngine.ts — Pure functions for deriving PC stats.
  *
  * All computations are deterministic and dependency-free so they can be:
- * - Imported by the DM character sheet (app/components/PcCard.tsx)
+ * - Imported by the DM character sheet (app/components/PcDetails.tsx)
  * - Imported by a future player view without store coupling
  * - Tested in isolation (see __tests__/pcEngine.test.ts)
  *

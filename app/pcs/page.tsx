@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Button, Checkbox, Input, PageShell, SectionTitle, Skeleton } from "../components/ui";
-import { PcCard } from "../components/PcCard";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Button, Card, Checkbox, cn, Dialog, DialogClose, DialogContent, DialogTitle, Input, PageShell, Skeleton } from "../components/ui";
+import { PartyRow } from "../components/PartyRow";
+import { PcDetails } from "../components/PcDetails";
 import { useAppStore } from "../lib/store/appStore";
 import { DEFAULT_SKILL_PROFICIENCIES, getProficiencyBonus } from "../lib/engine/pcEngine";
 import { getPartyPcs, getUnplacedPcs } from "../lib/engine/campaignSelectors";
@@ -10,7 +12,7 @@ import { useCampaignPlayers } from "../lib/player/useCampaignPlayers";
 import { CharacterPlayer } from "../components/CharacterPlayer";
 import { InviteLink } from "../components/InviteLink";
 import type { Pc } from "../lib/models/types";
-import { ChevronDown, Plus } from "lucide-react";
+import { Download, Plus } from "lucide-react";
 
 function parseDndBeyondId(input: string): string | null {
   const trimmed = input.trim();
@@ -31,6 +33,14 @@ const EMPTY_FORM = {
 };
 
 export default function PartyPage() {
+  return (
+    <Suspense>
+      <Party />
+    </Suspense>
+  );
+}
+
+function Party() {
   const { state, addPc, updatePc, removePc, addCampaignMember } = useAppStore();
   const campaignId = state.activeCampaignId;
   const party = getPartyPcs(state, campaignId);
@@ -39,6 +49,13 @@ export default function PartyPage() {
   const partyPlayerIds = new Set(party.map((pc) => playerOf(pc.id)?.user_id));
   const waiting = players?.filter((p) => !partyPlayerIds.has(p.user_id)) ?? [];
   const [mounted, setMounted] = useState(false);
+  // A character that is gone falls back to the first one.
+  const linkedId = useSearchParams().get("id");
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const wantedId = pickedId ?? linkedId;
+  const selected = party.find((pc) => pc.id === wantedId) ?? party[0] ?? null;
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [dndInput, setDndInput] = useState("");
@@ -177,46 +194,135 @@ export default function PartyPage() {
       },
     }, campaignId ?? undefined);
     setForm(EMPTY_FORM);
+    setIsAddOpen(false);
   };
 
-  const handleUpdate = (id: string) => (updates: Partial<Pc>) => {
-    updatePc(id, updates);
+  const select = (id: string) => {
+    setPickedId(id);
+    // On narrow screens the details are below the list, so bring them into view.
+    if (!window.matchMedia("(min-width: 80rem)").matches) {
+      requestAnimationFrame(() => detailsRef.current?.scrollIntoView({ block: "start" }));
+    }
   };
+
+  const hasImports = party.some((pc) => pc.importSource === "dndbeyond" && pc.importId);
 
   return (
-    <PageShell>
-      {/* Header row: title + add toggle */}
-      <div className="flex items-center justify-between">
-        <SectionTitle title="Party" subtitle="Player characters in your campaign." />
-        <button
-          onClick={() => setIsAddOpen((v) => !v)}
-          className="flex items-center gap-1.5 rounded-full border border-black/10 bg-surface px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.1em] text-muted transition-colors hover:border-accent hover:text-accent"
-        >
-          <span>{isAddOpen ? "Close" : "+ Add PC"}</span>
-          <ChevronDown
-            size={12}
-            style={{
-              display: "inline-block",
-              transition: "transform 0.22s cubic-bezier(0.4,0,0.2,1)",
-              transform: isAddOpen ? "rotate(180deg)" : "rotate(0deg)",
-            }}
-          />
-        </button>
+    <PageShell className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-auto text-2xl font-semibold">Party</h1>
+        {mounted && campaignId && <InviteLink campaignId={campaignId} label="Invite with a new character" />}
+        <Button variant="outline" onClick={() => setIsImportOpen(true)}>
+          <Download size={14} aria-hidden />
+          <span className="ml-1.5">Import</span>
+        </Button>
+        {hasImports && (
+          <Button variant="outline" onClick={handleDndSyncAll} disabled={dndSyncing || dndLoading}>
+            {dndSyncing ? "Syncing…" : "Sync imported"}
+          </Button>
+        )}
+        <Button onClick={() => setIsAddOpen(true)}>
+          <Plus size={14} aria-hidden />
+          <span className="ml-1.5">Add character</span>
+        </Button>
       </div>
 
-      {/* Collapsible add form */}
-      <div
-        style={{
-          overflow: "hidden",
-          maxHeight: isAddOpen ? "24rem" : "0",
-          opacity: isAddOpen ? 1 : 0,
-          transition: "max-height 0.25s cubic-bezier(0.4,0,0.2,1), opacity 0.2s ease",
-        }}
-      >
-        <div className="rounded-2xl border border-black/10 bg-surface p-5 space-y-4">
+      {dndSyncStatus && <Status {...dndSyncStatus} />}
+      {mounted && waiting.length > 0 && (
+        <p className="text-sm">
+          Joined without a character: {waiting.map((p) => p.display_name).join(", ")}
+        </p>
+      )}
+      {playersError && <p role="alert" className="text-sm text-accent">{playersError}</p>}
+
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <Card>
+          {!mounted ? (
+            // Placeholders prevent a layout flash while localStorage hydrates
+            <div className="space-y-2">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          ) : party.length === 0 ? (
+            <div className="py-4 text-center">
+              <p className="font-bold">No characters in this campaign yet</p>
+              <p className="mt-1 text-sm text-muted">
+                Add one, import it from D&amp;D Beyond, or invite a player who makes their own.
+              </p>
+            </div>
+          ) : (
+            <ul className="-mx-2 -my-1 space-y-0.5">
+              {party.map((pc) => (
+                <li key={pc.id}>
+                  <button
+                    type="button"
+                    aria-pressed={pc.id === selected?.id}
+                    onClick={() => select(pc.id)}
+                    className={cn(
+                      "block w-full rounded-lg text-left",
+                      pc.id === selected?.id
+                        ? "bg-surface-strong shadow-[inset_0_0_0_2px_var(--accent)]"
+                        : "hover:bg-surface-strong"
+                    )}
+                  >
+                    <PartyRow pc={pc} playerName={playerOf(pc.id)?.display_name ?? pc.playerName} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {mounted && unplaced.length > 0 && campaignId && (
+            <div className="mt-4 space-y-2 border-t border-line pt-3">
+              <p className="text-sm text-muted">Not in a campaign. Click one to add it here.</p>
+              <div className="flex flex-wrap gap-2">
+                {unplaced.map((pc) => (
+                  <Button
+                    key={pc.id}
+                    variant="outline"
+                    onClick={() => addCampaignMember(campaignId, pc.id)}
+                    aria-label={`Add ${pc.name} to this campaign`}
+                  >
+                    <Plus size={14} aria-hidden />
+                    <span className="ml-1">{pc.name}</span>
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+        </Card>
+
+        {mounted && selected && (
+          <div ref={detailsRef} className="scroll-mt-[calc(var(--bar-height)+0.75rem)]">
+            <Card>
+              <PcDetails
+                key={selected.id}
+                pc={selected}
+                player={
+                  campaignId && (
+                    <CharacterPlayer
+                      pc={selected}
+                      campaignId={campaignId}
+                      players={players}
+                      player={playerOf(selected.id)}
+                      onAssign={assign}
+                    />
+                  )
+                }
+                onUpdate={(updates) => updatePc(selected.id, updates)}
+                onRemove={() => removePc(selected.id)}
+              />
+            </Card>
+          </div>
+        )}
+      </div>
+
+      <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Add character</DialogTitle>
+          <div className="mt-3 space-y-4">
           {/* Identity fields */}
           <div>
-            <p className="text-[0.6rem] uppercase tracking-[0.2em] text-muted mb-2">Identity</p>
+            <p className="mb-1 text-sm font-bold">Identity</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {(
                 [
@@ -239,7 +345,7 @@ export default function PartyPage() {
           </div>
           {/* Stats fields */}
           <div>
-            <p className="text-[0.6rem] uppercase tracking-[0.2em] text-muted mb-2">Stats</p>
+            <p className="mb-1 text-sm font-bold">Stats</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {(
                 [
@@ -261,98 +367,22 @@ export default function PartyPage() {
               ))}
             </div>
           </div>
-          <Button onClick={handleAdd} disabled={!form.name.trim()}>Add PC</Button>
-        </div>
-      </div>
-
-      {/* Players who still need a character, and an invite for new ones */}
-      {mounted && campaignId && (
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <InviteLink campaignId={campaignId} label="Invite with a new character" />
-            <p className="text-sm text-muted">
-              The player makes the character. To hand over one below, use its own invite.
-            </p>
+            <div className="flex justify-end gap-2">
+              <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
+              <Button onClick={handleAdd} disabled={!form.name.trim()}>Add character</Button>
+            </div>
           </div>
-          {waiting.length > 0 && (
-            <p className="text-sm text-foreground">
-              Joined without a character: {waiting.map((p) => p.display_name).join(", ")}
-            </p>
-          )}
-          {playersError && <p role="alert" className="text-sm text-accent">{playersError}</p>}
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
-      {/* PC list */}
-      <div className="space-y-6">
-        {!mounted ? (
-          // Skeleton placeholders prevent layout flash while localStorage hydrates
-          <>
-            <Skeleton className="h-24 w-full" />
-            <Skeleton className="h-24 w-full" />
-          </>
-        ) : party.length === 0 ? (
-          <div className="rounded-xl border border-black/10 bg-surface-strong px-5 py-8 text-center">
-            <p className="text-sm font-medium text-foreground">No characters in this campaign yet</p>
-            <p className="mt-1 text-sm text-muted">
-              Use{" "}
-              <button className="text-accent hover:underline" onClick={() => setIsAddOpen(true)}>
-                Add PC
-              </button>{" "}
-              above or import from D&D Beyond below.
-            </p>
-          </div>
-        ) : (
-          party.map((pc) => (
-            <PcCard
-              key={pc.id}
-              pc={pc}
-              player={
-                campaignId && (
-                  <CharacterPlayer
-                    pc={pc}
-                    campaignId={campaignId}
-                    players={players}
-                    player={playerOf(pc.id)}
-                    onAssign={assign}
-                  />
-                )
-              }
-              onUpdate={handleUpdate(pc.id)}
-              onRemove={() => removePc(pc.id)}
-            />
-          ))
-        )}
-      </div>
-
-      {mounted && unplaced.length > 0 && campaignId && (
-        <div className="space-y-2">
-          <p className="text-sm text-muted">Characters that are not in a campaign. Click one to add it here.</p>
-          <div className="flex flex-wrap gap-2">
-            {unplaced.map((pc) => (
-              <Button
-                key={pc.id}
-                variant="outline"
-                onClick={() => addCampaignMember(campaignId, pc.id)}
-                aria-label={`Add ${pc.name} to this campaign`}
-              >
-                <Plus size={14} aria-hidden />
-                <span className="ml-1">{pc.name}</span>
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* D&D Beyond import */}
-      <div className="border-t border-black/10 pt-6">
-        <SectionTitle title="Import from D&D Beyond" />
+      <Dialog open={isImportOpen} onOpenChange={setIsImportOpen}>
+        <DialogContent maxWidth="lg" aria-describedby={undefined}>
+          <DialogTitle>Import from D&amp;D Beyond</DialogTitle>
         <p className="mt-1 text-xs text-muted">
           Paste a character ID or full dndbeyond.com/characters/… URL. The character must have public sharing enabled.
         </p>
         <div className="mt-3 flex gap-2 items-center">
           <Input
-            className="max-w-xs"
             placeholder="144304045 or dndbeyond.com/characters/…"
             value={dndInput}
             onChange={(e) => { setDndInput(e.target.value); setDndStatus(null); }}
@@ -369,30 +399,20 @@ export default function PartyPage() {
             onChange={(e) => setPersistImportedPc(e.target.checked)}
             disabled={dndLoading}
           />
-          <span>Persist to database (sync across devices)</span>
+          <span>Save to the cloud, so it follows you to other devices</span>
         </label>
-        {party.some((pc) => pc.importSource === "dndbeyond" && pc.importId) && (
-          <div className="mt-3">
-            <Button
-              variant="outline"
-              onClick={handleDndSyncAll}
-              disabled={dndSyncing || dndLoading}
-            >
-              {dndSyncing ? "Syncing…" : "Sync imported PCs"}
-            </Button>
+          {dndStatus && <Status {...dndStatus} />}
+          <div className="mt-4 flex justify-end">
+            <DialogClose asChild><Button variant="outline">Close</Button></DialogClose>
           </div>
-        )}
-        {dndStatus && (
-          <p className={`mt-2 text-xs ${dndStatus.ok ? "text-[var(--hp-full)]" : "text-[var(--hp-low)]"}`}>
-            {dndStatus.msg}
-          </p>
-        )}
-        {dndSyncStatus && (
-          <p className={`mt-2 text-xs ${dndSyncStatus.ok ? "text-[var(--hp-full)]" : "text-[var(--hp-low)]"}`}>
-            {dndSyncStatus.msg}
-          </p>
-        )}
-      </div>
+        </DialogContent>
+      </Dialog>
     </PageShell>
   );
 }
+
+const Status = ({ ok, msg }: { ok: boolean; msg: string }) => (
+  <p role="status" className={cn("mt-2 text-sm", ok ? "text-[var(--hp-full)]" : "text-[var(--hp-low)]")}>
+    {msg}
+  </p>
+);
