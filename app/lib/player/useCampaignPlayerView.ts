@@ -125,6 +125,8 @@ export function useCampaignPlayerView(campaignId: string | null) {
     updatedAtRef.current = null;
     clearCues();
     setStatus("loading");
+    // Do not wait for the live connection: players have no other source.
+    refetchRef.current();
 
     const channel = supabase
       .channel(`campaign-player-view-${campaignId}`)

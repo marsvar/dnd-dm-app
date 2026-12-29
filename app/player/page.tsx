@@ -6,9 +6,9 @@
  * character; selections are persisted in usePlayerSession.
  *
  * PCs assigned to the signed-in account open directly.
- * PCs with a PIN set by the DM are selectable — the player enters the PIN
- * to unlock their character. PCs without a PIN are visible but inaccessible
- * (the DM must set one first).
+ * Party characters no player has taken yet are listed without their sheet. The
+ * right PIN assigns the character to the signed-in player (checked in the
+ * database). Without a PIN they are visible but inaccessible (the DM must set one).
  *
  * Cross-device access: the DM shares a link like /player?u=<dmUserId>.
  * On first visit, the player's browser stores the DM's userId and fetches
@@ -33,7 +33,13 @@ import {
   SectionTitle,
 } from "../components/ui";
 import { ParticipantAvatar } from "../components/ParticipantAvatar";
-import type { Pc } from "../lib/models/types";
+import {
+  claimCharacter,
+  fetchOpenCharacters,
+  listChoices,
+  type CharacterChoice,
+  type OpenCharacter,
+} from "../lib/player/playerCharacters";
 
 // Inner component — needs Suspense because useSearchParams opts out of static
 // rendering (Next.js requirement).
@@ -56,17 +62,20 @@ function PlayerSelectContent() {
 
   // Characters assigned to the signed-in account open without a PIN.
   const [ownPcIds, setOwnPcIds] = useState<Set<string>>(new Set());
+  const [openCharacters, setOpenCharacters] = useState<OpenCharacter[]>([]);
   useEffect(() => {
     let ignore = false;
     const loadOwnPcs = async () => {
       const supabase = createSupabaseClient();
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) return;
-      const { data } = await supabase
-        .from("pc_assignments")
-        .select("pc_id")
-        .eq("user_id", session.user.id);
-      if (!ignore) setOwnPcIds(new Set((data ?? []).map((row) => row.pc_id as string)));
+      const [{ data }, open] = await Promise.all([
+        supabase.from("pc_assignments").select("pc_id").eq("user_id", session.user.id),
+        fetchOpenCharacters(supabase).catch(() => []),
+      ]);
+      if (ignore) return;
+      setOwnPcIds(new Set((data ?? []).map((row) => row.pc_id as string)));
+      setOpenCharacters(open);
     };
     loadOwnPcs().catch(() => null);
     return () => {
@@ -101,50 +110,63 @@ function PlayerSelectContent() {
     };
   }, []);
 
-  // PCs visible to the player: scoped to the selected campaign (via join table),
-  // or the full global list when no campaign is selected (zero-campaign legacy mode).
-  const visiblePcs = useMemo(() => {
-    if (!campaignId) return state.pcs;
-    const memberPcIds = new Set(
-      state.campaignMembers
-        .filter((m) => m.campaignId === campaignId)
-        .map((m) => m.pcId)
-    );
-    return state.pcs.filter((pc) => memberPcIds.has(pc.id));
-  }, [campaignId, state.pcs, state.campaignMembers]);
+  // Scoped to the selected campaign, or everything when none is selected
+  // (zero-campaign legacy mode).
+  const visiblePcs = useMemo(
+    () => listChoices(state.pcs, state.campaignMembers, openCharacters, campaignId),
+    [campaignId, state.pcs, state.campaignMembers, openCharacters]
+  );
 
   // PIN dialog state
-  const [pendingPc, setPendingPc] = useState<Pc | null>(null);
+  const [pendingPc, setPendingPc] = useState<CharacterChoice | null>(null);
   const [pinInput, setPinInput] = useState("");
-  const [pinError, setPinError] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [checkingPin, setCheckingPin] = useState(false);
 
-  function handlePcClick(pc: Pc) {
+  function handlePcClick(pc: CharacterChoice) {
     if (ownPcIds.has(pc.id)) {
       selectPc(pc.id);
       router.push("/player/character");
       return;
     }
-    if (!pc.pin) return; // no PIN = inaccessible
+    if (!pc.hasPin) return; // no PIN = inaccessible
     setPendingPc(pc);
     setPinInput("");
-    setPinError(false);
+    setPinError(null);
   }
 
-  function handlePinSubmit() {
-    if (!pendingPc) return;
-    if (pinInput === pendingPc.pin) {
+  async function handlePinSubmit() {
+    if (!pendingPc || checkingPin) return;
+    const wrongPin = "Incorrect PIN. Try again.";
+    if (!pendingPc.isOpen) {
+      if (pinInput !== state.pcs.find((pc) => pc.id === pendingPc.id)?.pin) {
+        setPinError(wrongPin);
+        return;
+      }
       selectPc(pendingPc.id);
       setPendingPc(null);
       router.push("/player/character");
-    } else {
-      setPinError(true);
+      return;
     }
+    setCheckingPin(true);
+    try {
+      if (await claimCharacter(createSupabaseClient(), pendingPc.id, pinInput)) {
+        selectPc(pendingPc.id);
+        // A full page load, so the store fetches the character.
+        window.location.assign("/player/character");
+        return;
+      }
+      setPinError(wrongPin);
+    } catch {
+      setPinError("Could not check the PIN. Try again.");
+    }
+    setCheckingPin(false);
   }
 
   function handleDialogClose() {
     setPendingPc(null);
     setPinInput("");
-    setPinError(false);
+    setPinError(null);
   }
 
   // Show campaign picker when there are multiple campaigns and none is selected.
@@ -227,7 +249,7 @@ function PlayerSelectContent() {
               <ul className="flex flex-col gap-3">
                 {visiblePcs.map((pc) => {
                   const isOwn = ownPcIds.has(pc.id);
-                  const hasPin = Boolean(pc.pin);
+                  const hasPin = pc.hasPin;
                   const canOpen = isOwn || hasPin;
                   return (
                     <li key={pc.id}>
@@ -321,16 +343,16 @@ function PlayerSelectContent() {
                 type="password"
                 placeholder="PIN"
                 value={pinInput}
-                onChange={(e) => { setPinInput(e.target.value); setPinError(false); }}
+                onChange={(e) => { setPinInput(e.target.value); setPinError(null); }}
                 onKeyDown={(e) => e.key === "Enter" && handlePinSubmit()}
                 autoFocus
                 className={pinError ? "border-red-400 focus:border-red-400" : ""}
               />
               {pinError && (
-                <p className="text-xs text-red-500">Incorrect PIN. Try again.</p>
+                <p className="text-xs text-red-500">{pinError}</p>
               )}
-              <Button className="w-full" onClick={handlePinSubmit}>
-                Access character
+              <Button className="w-full" onClick={handlePinSubmit} disabled={checkingPin}>
+                {checkingPin ? "Checking…" : "Access character"}
               </Button>
             </div>
           </DialogContent>

@@ -1,4 +1,4 @@
-import type { AppState } from "../models/types";
+import type { AppState, ParticipantVisual } from "../models/types";
 
 export type PlayerViewSnapshot = {
   active_encounter: null | {
@@ -18,6 +18,7 @@ export type PlayerViewSnapshot = {
         max_hp: number | null;
         temp_hp: number | null;
         conditions: string[];
+        visual?: ParticipantVisual;
       }
     | {
         id: string;
@@ -25,6 +26,7 @@ export type PlayerViewSnapshot = {
         kind: "monster" | "npc";
         initiative: number | null;
         hp_tier: "Healthy" | "Bloodied" | "Critical" | "Down" | "Unknown";
+        visual?: ParticipantVisual;
       }
   >;
   party: Array<{
@@ -36,6 +38,12 @@ export type PlayerViewSnapshot = {
     max_hp: number;
     temp_hp: number;
     conditions: string[];
+    // Missing in snapshots published before these were added.
+    race?: string;
+    player_name?: string;
+    ac?: number;
+    inspiration?: boolean;
+    visual?: ParticipantVisual;
   }>;
 };
 
@@ -64,6 +72,7 @@ export function buildPlayerViewSnapshot(state: AppState, campaignId: string): Pl
               max_hp: p.maxHp ?? null,
               temp_hp: p.tempHp ?? null,
               conditions: p.conditions ?? [],
+              visual: p.visual,
             }
           : {
               id: p.id,
@@ -71,6 +80,7 @@ export function buildPlayerViewSnapshot(state: AppState, campaignId: string): Pl
               kind: p.kind,
               initiative: p.initiative ?? null,
               hp_tier: hpTier(p.currentHp ?? null, p.maxHp ?? null),
+              visual: p.visual,
             }
       )
     : [];
@@ -89,6 +99,11 @@ export function buildPlayerViewSnapshot(state: AppState, campaignId: string): Pl
       max_hp: pc.maxHp,
       temp_hp: pc.tempHp,
       conditions: pc.conditions,
+      race: pc.race,
+      player_name: pc.playerName,
+      ac: pc.ac,
+      inspiration: pc.inspiration,
+      visual: pc.visual,
     }));
 
   return {

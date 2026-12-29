@@ -30,7 +30,7 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | Reducer tests | ✅ Done | `engine/__tests__/` covering all core event types |
 | Schema versioning | 🚧 Partial | Version field exists; mismatch resets to seed (no migrate path yet) |
 | Error boundaries | 📋 Planned | No try/catch around reducer; silent failures possible |
-| Player view | ✅ Done | PIN-gated PC selection; full character sheet edit; roll input in encounter + character sheet |
+| Player view | ✅ Done | PIN-gated PC selection (the PIN is checked in the database and assigns the PC to the player); full character sheet edit; roll input in encounter + character sheet |
 | Character sheet UI | ✅ Done | Full pen-and-paper style sheet: Overview, Skills, Combat, Bio, Rolls tabs |
 | Death save tracking | ✅ Done | `DEATH_SAVES_SET` event; 3-success/3-failure circle UI in combat inspector |
 | Inspiration (combat) | ✅ Done | `Zap` pip on PC combatant rows; DM grants/removes with one tap; writes to PC state |
@@ -434,7 +434,8 @@ Current coverage: unit tests exist and are well-structured. Integration and smok
 - **Schema migration is "reset to seed"** — `loadState()` resets to seed data if `version` mismatches. Fine for now; will cause data loss when schema changes once the app is used seriously in real sessions. Needs a proper `migrate(raw) → current` chain before any campaign data matters.
 - **No error boundary in combat reducer** — if `applyEncounterEvent` throws (e.g. unexpected event shape), the state update silently fails. Should add try/catch with a visible error state.
 - **`conditions` is `string[]` not rich objects** — CLAUDE.md previously specified conditions as objects with id/source/duration. Current implementation uses `string[]`. Richer condition tracking is possible but deferred.
-- **Player view reads DM data directly** — the player view uses `useAppStore()` (same data as DM). In a true shared-table future, this needs a separate read path. Architecturally isolated via `usePlayerSession` but the data model isn't separated yet.
+- **Players cannot read DM data** — RLS gives a player their own PCs, the campaign and `campaign_player_view`, not notes, log, encounters or other PCs. Player pages must take everything else from the snapshot (`buildPlayerViewSnapshot`), so never put notes, PINs or monster HP numbers in it. Local encounters on player pages only exist on the DM's own device.
+- **Player rolls stay in the player's browser** — players cannot write encounter events or log entries, so the DM does not see them and they disappear at the next cloud load.
 - **`hydrated` is hardcoded to `true` in appStore** — `const hydrated = true`. The hydration flash prevention is incomplete (roleStore has it properly; appStore does not).
 - **Button has icon-only usage in some pages** — `campaigns/page.tsx` uses `<Trash2>` in a Button without a text label (aria-label only). Revisit for consistency.
 - **Auth pattern: always use `onAuthStateChange`, never one-shot `getUser()`** — Components in the root layout (DmLayoutGuard, Nav, appStore) mount before the user is logged in. `getUser()` with `[]` deps runs once, gets null, and never re-runs. Use `onAuthStateChange` with subscription cleanup for any component that needs to react to auth state. In appStore, only fire the Supabase fetch on `INITIAL_SESSION` and `SIGNED_IN` events (not `TOKEN_REFRESHED`).

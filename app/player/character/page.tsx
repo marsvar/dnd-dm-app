@@ -10,9 +10,12 @@
  */
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useAppStore } from "../../lib/store/appStore";
 import { usePlayerSession } from "../../lib/store/usePlayerSession";
 import { getRunningEncounter } from "../../lib/engine/encounterSelectors";
+import { useCampaignPlayerView } from "../../lib/player/useCampaignPlayerView";
+import { useRecordRoll } from "../../lib/player/useRecordRoll";
 import { PlayerShell } from "../../components/PlayerShell";
 import {
   Card,
@@ -86,15 +89,34 @@ const COIN_META: { key: keyof Pc["currency"]; label: string; color: string }[] =
 
 export default function PlayerCharacterPage() {
   const { selectedPcId, campaignId } = usePlayerSession();
-  const { state, updatePc } = useAppStore();
+  const { state, syncing, updatePc } = useAppStore();
+  const { payload: snapshot } = useCampaignPlayerView(campaignId);
+  const router = useRouter();
   const pc = state.pcs.find((p) => p.id === selectedPcId);
   const [tab, setTab] = useState<Tab>("overview");
-  const activeEncounter = useMemo(
+  // Only the DM's own device holds the encounter. Players see the snapshot of it.
+  const localEncounter = useMemo(
     () => getRunningEncounter(state.encounters, campaignId),
     [state.encounters, campaignId]
   );
+  const activeEncounter = localEncounter ?? snapshot?.active_encounter ?? null;
 
-  if (!pc) return null;
+  if (!pc) {
+    return (
+      <PlayerShell>
+        <Card className="space-y-4 py-10 text-center text-sm text-muted">
+          {syncing ? (
+            <p>Loading your character…</p>
+          ) : (
+            <>
+              <p>This character is not available to you.</p>
+              <Button onClick={() => router.push("/player")}>Choose character</Button>
+            </>
+          )}
+        </Card>
+      </PlayerShell>
+    );
+  }
 
   const up = (patch: Partial<Pc>) => updatePc(pc.id, patch);
 
@@ -194,7 +216,12 @@ export default function PlayerCharacterPage() {
 
       {/* Rolls: mobile-only tab; always hidden on desktop (sheet panels cover it) */}
       <div className={cn(tab !== "rolls" && "hidden")}>
-        <RollsTab pcId={pc.id} pcName={pc.name} />
+        <RollsTab
+          pcId={pc.id}
+          pcName={pc.name}
+          localEncounterId={localEncounter?.id ?? null}
+          activeEncounterName={activeEncounter?.name ?? null}
+        />
       </div>
     </PlayerShell>
   );
@@ -1173,21 +1200,26 @@ function SpellsPanel({ pc, up }: { pc: Pc; up: (p: Partial<Pc>) => void }) {
 // ---------------------------------------------------------------------------
 // Rolls tab — record rolls in or out of combat, view roll history
 // ---------------------------------------------------------------------------
-function RollsTab({ pcId, pcName }: { pcId: string; pcName: string }) {
-  const { state, dispatchEncounterEvent, addLogEntry } = useAppStore();
+function RollsTab({
+  pcId,
+  pcName,
+  localEncounterId,
+  activeEncounterName,
+}: {
+  pcId: string;
+  pcName: string;
+  localEncounterId: string | null;
+  activeEncounterName: string | null;
+}) {
+  const { state } = useAppStore();
   const { campaignId } = usePlayerSession();
+  const saveRoll = useRecordRoll({ id: pcId, name: pcName }, localEncounterId, campaignId);
 
   const [context, setContext] = useState("");
   const [mode, setMode] = useState<"digital" | "manual">("digital");
   const [manualValue, setManualValue] = useState("");
   const [lastRoll, setLastRoll] = useState<number | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState(false);
-
-  // Find the running encounter scoped to this player's campaign.
-  const activeEncounter = useMemo(
-    () => getRunningEncounter(state.encounters, campaignId),
-    [state.encounters, campaignId]
-  );
 
   function rollD20() {
     const result = Math.floor(Math.random() * 20) + 1;
@@ -1196,24 +1228,13 @@ function RollsTab({ pcId, pcName }: { pcId: string; pcName: string }) {
   }
 
   function recordRoll(total: number, rollMode: "digital" | "manual") {
-    const contextLabel = context.trim() || "Roll";
-    if (activeEncounter) {
-      dispatchEncounterEvent(activeEncounter.id, {
-        t: "ROLL_RECORDED",
-        actorId: pcId,
-        mode: rollMode,
-        context: contextLabel,
-        formula: "1d20",
-        rawRolls: [total],
-        total,
-      });
-    } else {
-      addLogEntry({
-        text: `${pcName} rolled ${total}${contextLabel !== "Roll" ? ` — ${contextLabel}` : ""}`,
-        source: "auto",
-        campaignId: campaignId ?? undefined,
-      });
-    }
+    saveRoll({
+      mode: rollMode,
+      context: context.trim() || "Roll",
+      formula: "1d20",
+      rawRolls: [total],
+      total,
+    });
     setContext("");
     setManualValue("");
     setLastRoll(null);
@@ -1259,7 +1280,7 @@ function RollsTab({ pcId, pcName }: { pcId: string; pcName: string }) {
         <div className="flex items-center gap-2">
           <Dices size={14} className="text-muted" />
           <span className="text-xs uppercase tracking-[0.25em] text-muted">
-            {activeEncounter ? `Active combat: ${activeEncounter.name}` : "Out of combat"}
+            {activeEncounterName ? `Active combat: ${activeEncounterName}` : "Out of combat"}
           </span>
         </div>
 
