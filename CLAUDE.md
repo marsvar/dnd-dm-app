@@ -22,7 +22,7 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | Area | Status | Notes |
 |---|---|---|
 | Persistence (localStorage) | ✅ Done | Every state change persisted; cross-tab sync via `storage` event |
-| Auth + cloud sync (Phase 1) | ✅ Done | Supabase Auth (email+password); blob sync to `user_app_state`; /login + /signup; DM PIN removed |
+| Auth + cloud sync (Phase 1) | ✅ Done | Supabase Auth (email+password); per-table sync (see Cloud sync rules); /login + /signup; DM PIN removed |
 | Campaign CRUD | ✅ Done | Full CRUD, party membership, `/campaigns` page |
 | CI/CD pipeline | ✅ Done | `.github/workflows/ci.yml`: lint + test + build |
 | Event-driven combat | ✅ Done | All live edits go through events; undo implemented |
@@ -36,7 +36,7 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | Inspiration (combat) | ✅ Done | `Zap` pip on PC combatant rows; DM grants/removes with one tap; writes to PC state |
 | Mobile nav | ✅ Done | Secondary links (Bestiary, Campaigns, Notes, Log) in mobile dropdown |
 | D&D Beyond importer | ✅ Done | URL import + `persistToCloud`/`importSource`/`importId` fields on Pc |
-| PC persistence race condition | ✅ Done | `mergeLocalOnlyPcs` now also rescues locally-added PCs not yet synced to Supabase |
+| Cloud save | ✅ Done | Row-level sync with a local ledger; save status in the nav; custom monsters included |
 | Landing page redesign | ✅ Done | StatTile, CommandCard, active encounter banner, command deck |
 | Combat CSS tokens | ✅ Done | All `--combat-*` and `--diff-*` tokens defined in `:root` (light + dark) |
 | Export / session log | 📋 Planned | Log entries exist; no export UI |
@@ -174,10 +174,19 @@ proxy.ts                     Next.js middleware: session refresh + DM route prot
 
 | Store | Owns | Storage |
 |---|---|---|
-| `appStore.tsx` | All persistent game data: campaigns, PCs, monsters, encounters, notes, log | `localStorage` (cache) + Supabase `user_app_state` (source of truth) |
+| `appStore.tsx` | All persistent game data: campaigns, PCs, monsters, encounters, notes, log | `localStorage` (cache) + normalized Supabase tables (source of truth) |
 | `roleStore.tsx` | Who is at the screen: DM/player role (session-level only) | `sessionStorage` (role) |
 | `usePlayerSession.ts` | Player-specific session: selected PC and campaign | `localStorage` |
 | Engine (`/engine/`) | Pure functions only — no I/O, no state | — |
+
+### Cloud sync rules
+
+`cloudRows.ts` is pure (rows, merge, plan); `cloudSync.ts` does the network calls.
+
+- The ledger (`dnd_dm_app_cloud_v1` in localStorage) records which rows this browser has seen, with a content signature. Only write rows that changed; only delete rows in the ledger.
+- Never write before the signed-in user's data has loaded, and never delete with "everything not in local state".
+- Check every Supabase `error` and surface it through `cloudStatus`. Do not add fire-and-forget writes in components or store actions.
+- A new synced entity needs: a table with RLS, a `SYNC_TABLES` entry, a mapping in `buildCloudRows`, a merge in `mergeRemote`, and a test in `cloudSync.test.ts`.
 
 **Rule:** Engine functions are pure; stores call engine functions; components call stores. No component may call engine functions directly.
 
@@ -429,7 +438,9 @@ Current coverage: unit tests exist and are well-structured. Integration and smok
 - **`hydrated` is hardcoded to `true` in appStore** — `const hydrated = true`. The hydration flash prevention is incomplete (roleStore has it properly; appStore does not).
 - **Button has icon-only usage in some pages** — `campaigns/page.tsx` uses `<Trash2>` in a Button without a text label (aria-label only). Revisit for consistency.
 - **Auth pattern: always use `onAuthStateChange`, never one-shot `getUser()`** — Components in the root layout (DmLayoutGuard, Nav, appStore) mount before the user is logged in. `getUser()` with `[]` deps runs once, gets null, and never re-runs. Use `onAuthStateChange` with subscription cleanup for any component that needs to react to auth state. In appStore, only fire the Supabase fetch on `INITIAL_SESSION` and `SIGNED_IN` events (not `TOKEN_REFRESHED`).
-- **`mergeLocalOnlyPcs` race condition (FIXED 2026-03-27)** — The function previously only preserved `persistToCloud === false` PCs from local state. When `fetchRemoteState` completed (INITIAL_SESSION) before the 500ms debounced Supabase sync, newly added PCs were wiped. Fixed: function now also preserves any local PC whose ID is not yet in remote state.
+- **Pre-March data is not imported** — `user_app_state` holds blobs from before the tables were normalized. Nothing reads it. Do not drop it before an import exists.
+- **One campaign per PC in the cloud** — `pcs.campaign_id` is a single value, so a PC in two parties shows "Not saved".
+- **SRD monster edits are local only** — only `source: "Custom"` monsters sync (`user_monsters`).
 
 ---
 

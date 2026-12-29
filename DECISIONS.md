@@ -115,3 +115,17 @@ Decisions made about this project. Record a new entry whenever a significant arc
 **Alternatives considered:** Timestamp-based merge (rejected: requires `updatedAt` on all PCs, adds complexity); blocking remote fetch until sync completes (rejected: makes initial load async and dependent on Supabase availability); explicit "pending sync" flag on PCs (rejected: adds state that must be cleaned up; the ID-presence check is equivalent and simpler).
 
 **Consequences:** If a PC is deleted from another device between sessions, it will be "resurrected" by the local state until the next page load after the deletion has synced. Acceptable trade-off: silent data loss (the original bug) is worse than a stale resurrection that resolves on next refresh.
+
+---
+
+## Row-level cloud sync with a local ledger
+
+**Date:** 2026-12-29. Replaces "Entity tables as authoritative source (Phase 2a)" and "mergeLocalOnlyPcs preserves unsynced new PCs".
+
+**Decision:** Each browser keeps a ledger of the cloud rows it has seen, with a signature of their content. Saves write only rows whose signature changed and delete only rows in the ledger. Loads use the ledger to tell a new local item from one deleted elsewhere, and a local edit from stale data.
+
+**Reasoning:** The old sync upserted everything and deleted every remote row missing locally, without checking errors. A slow load could delete all campaigns, one invalid id blocked every PC, and a failed save looked like a successful one.
+
+**Alternatives considered:** `updated_at` on every entity (rejected: does not cover deletes, and depends on device clocks); a sync library (rejected: large dependency for eight tables).
+
+**Consequences:** If two devices edit the same item, the one that saves last wins for that item. Bundled sample PCs become real PCs in a new account, and untouched samples are dropped from accounts that already have data.
