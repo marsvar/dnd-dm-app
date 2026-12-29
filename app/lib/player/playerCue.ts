@@ -7,7 +7,7 @@ export type CueState = {
 };
 
 export const PLAYER_CUE_CLASS =
-  "bg-accent/10 ring-1 ring-accent/30 shadow-[0_0_12px_rgba(182,106,43,0.2)]";
+  "bg-accent-soft ring-1 ring-accent";
 
 export function cueClass(active: boolean) {
   return active ? PLAYER_CUE_CLASS : "";

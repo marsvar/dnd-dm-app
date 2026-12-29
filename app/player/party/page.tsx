@@ -2,8 +2,7 @@
 
 /**
  * /player/party — Read-only party overview.
- * Lists all PCs with avatar, class/level, and HP bar so a player can
- * quickly scan their companions' status between encounters.
+ * One line for each character, so a player can check on the others between fights.
  */
 
 import { useMemo } from "react";
@@ -12,31 +11,14 @@ import { usePlayerSession } from "../../lib/store/usePlayerSession";
 import { useCampaignPlayerView } from "../../lib/player/useCampaignPlayerView";
 import { cueClass } from "../../lib/player/playerCue";
 import { PlayerShell } from "../../components/PlayerShell";
-import { Card, HpBar, ConditionChip, Pill, cn } from "../../components/ui";
-import { ParticipantAvatar } from "../../components/ParticipantAvatar";
+import { CharacterRow, RowStat } from "../../components/PartyRow";
+import { Card, cn } from "../../components/ui";
 
 export default function PlayerPartyPage() {
   const { state } = useAppStore();
   const { selectedPcId, campaignId } = usePlayerSession();
   const { payload: snapshot, status, cues } = useCampaignPlayerView(campaignId);
-  const statusMessage =
-    !campaignId
-      ? null
-      : status === "loading" && !snapshot
-        ? "Connecting to live updates..."
-        : status === "stale"
-          ? "Live updates may be outdated."
-          : status === "paused" && snapshot
-            ? "Live updates paused."
-            : null;
-
   const pcsById = useMemo(() => new Map(state.pcs.map((pc) => [pc.id, pc])), [state.pcs]);
-
-  const statusBanner = statusMessage ? (
-    <Card className="mb-4 border-amber-200 bg-amber-50 text-xs text-amber-700">
-      {statusMessage}
-    </Card>
-  ) : null;
 
   const partyList = useMemo(() => {
     if (!snapshot?.party) return state.pcs;
@@ -62,90 +44,30 @@ export default function PlayerPartyPage() {
 
   return (
     <PlayerShell realtimeStatus={snapshot || status === "loading" ? status : null}>
-      {statusBanner}
-      <h2 className="mb-4 text-xl font-bold text-foreground">The Party</h2>
-
-      {partyList.length === 0 ? (
-        <Card className="py-10 text-center text-sm text-muted">
-          No characters yet. Ask your DM to add the party.
-        </Card>
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {partyList.map((pc) => {
-            const isMe = pc.id === selectedPcId;
-            const cueActive = cues.partyPcIds.includes(pc.id);
-            return (
-              <li key={pc.id}>
-                <Card
-                  className={cn(
-                    isMe && "border-accent/40 shadow-[0_0_0_1px_var(--accent)]",
-                    cueClass(cueActive)
-                  )}
+      <h1 className="mb-4 text-2xl font-semibold">The party</h1>
+      <Card>
+        {partyList.length === 0 ? (
+          <p className="py-6 text-center text-muted">No characters yet. Ask your DM to add the party.</p>
+        ) : (
+          <ul className="-m-2 grid gap-x-6 gap-y-1 xl:grid-cols-2">
+            {partyList.map((pc) => (
+              <li key={pc.id} className={cn("rounded-lg", cueClass(cues.partyPcIds.includes(pc.id)))}>
+                <CharacterRow
+                  character={pc}
+                  about={[pc.race, `${pc.className} ${pc.level || ""}`.trim(), pc.playerName].filter(Boolean).join(" · ")}
+                  tag={
+                    pc.id === selectedPcId && (
+                      <span className="rounded-md bg-accent-soft px-1.5 text-sm font-bold leading-snug text-accent">You</span>
+                    )
+                  }
                 >
-                  <div className="flex items-center gap-3">
-                    <ParticipantAvatar
-                      name={pc.name}
-                      visual={pc.visual}
-                      size="md"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate font-semibold text-foreground">
-                          {pc.name}
-                        </p>
-                        {isMe && (
-                          <Pill label="You" tone="accent" className="text-[10px] px-2 py-0" />
-                        )}
-                      </div>
-                      <p className="text-xs text-muted">
-                        {[pc.race, pc.className, pc.level ? `Lv${pc.level}` : ""]
-                          .filter(Boolean)
-                          .join(" · ")}
-                        {pc.playerName && (
-                          <span className="ml-2 text-muted/60">
-                            ({pc.playerName})
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="text-xs font-semibold text-foreground">
-                        {pc.currentHp}{" "}
-                        <span className="font-normal text-muted">
-                          / {pc.maxHp}
-                        </span>
-                      </p>
-                      {pc.ac > 0 && (
-                        <p className="text-xs text-muted">AC {pc.ac}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <HpBar
-                    current={pc.currentHp}
-                    max={pc.maxHp}
-                    className={cn("mt-3 h-1.5", cueClass(cueActive))}
-                  />
-
-                  {pc.conditions.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {pc.conditions.map((c: string) => (
-                        <ConditionChip key={c} label={c} />
-                      ))}
-                    </div>
-                  )}
-
-                  {pc.inspiration && (
-                    <p className="mt-1.5 text-xs font-semibold text-yellow-500">
-                      ✦ Inspired
-                    </p>
-                  )}
-                </Card>
+                  {pc.ac > 0 && <RowStat label="AC" name="Armor class" value={pc.ac} />}
+                </CharacterRow>
               </li>
-            );
-          })}
-        </ul>
-      )}
+            ))}
+          </ul>
+        )}
+      </Card>
     </PlayerShell>
   );
 }

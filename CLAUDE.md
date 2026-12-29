@@ -33,7 +33,7 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | Player view | ✅ Done | The DM decides who plays each character; players open only their own; full character sheet edit; roll input in encounter + character sheet |
 | Role per campaign | ✅ Done | `/campaigns` lists campaigns you lead and campaigns you play in; the role follows the open campaign. The account only decides who may create campaigns. No PIN |
 | Accounts and admins | ✅ Done | `user_access`: status (pending, approved, blocked), DM access and admin role; managed on `/admin/users`; DM sign-up on `/signup/dm`; a valid invite link approves a player |
-| Character sheet UI | ✅ Done | Full pen-and-paper style sheet: Overview, Skills, Combat, Bio, Rolls tabs |
+| Character sheet UI | ✅ Done | Full pen-and-paper style sheet: stats at the top, then columns; on a phone the tabs Stats, Combat, Spells, Feats, Bio, Rolls |
 | Death save tracking | ✅ Done | `DEATH_SAVES_SET` event; 3-success/3-failure circle UI in combat inspector |
 | Attack rolls | ✅ Done | `AttackRoller` in `ActingPanel` and on the player encounter page: app rolls (animated dice) or own dice with tips, choice of target. Rules in `engine/attacks.ts`; monster attacks are read from the stat block text |
 | Inspiration (combat) | ✅ Done | `Zap` on the row; the DM grants or removes it in the panel for the selected combatant; writes to PC state |
@@ -41,7 +41,7 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | D&D Beyond importer | ✅ Done | URL import + `persistToCloud`/`importSource`/`importId` fields on Pc |
 | Cloud save | ✅ Done | Row-level sync with a local ledger; save status in the nav; custom monsters included |
 | Overview | ✅ Done | Resume combat, party, encounters and latest notes on one screen, no hero |
-| New design | 🚧 In progress | "Skifer" theme, menu on the left, full width, and the three-column combat screen are built. Overview and party are rebuilt too: the party page is a list with the selected character beside it (`PartyRow`, `PcDetails`). Encounters (`/encounters` is the builder), bestiary and notes use the same list and details (`ListWithDetails`). The player pages still have their old layout inside the new frame |
+| New design | ✅ Done | "Skifer" theme, menu on the left, full width, and the three-column combat screen are built. Overview and party are rebuilt too: the party page is a list with the selected character beside it (`PartyRow`, `PcDetails`). Encounters (`/encounters` is the builder), bestiary and notes use the same list and details (`ListWithDetails`). The player pages have the player menu on the left (at the bottom on a phone), and `PanelTabs` where the columns do not fit |
 | Combat CSS tokens | ✅ Done | `--combat-*` tokens derive from the theme tokens, so the combat screen follows light and dark mode |
 | Export / session log | 📋 Planned | Log entries exist; no export UI |
 

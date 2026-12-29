@@ -1,20 +1,42 @@
+import type { ReactNode } from "react";
 import { Zap } from "lucide-react";
 import { formatMod, getInitiativeBonus, getPassivePerception } from "../lib/engine/pcEngine";
-import type { Pc } from "../lib/models/types";
+import type { ParticipantVisual, Pc } from "../lib/models/types";
 import { ParticipantAvatar } from "./ParticipantAvatar";
 import { ConditionChip, HpBar } from "./ui";
 
+type Character = Pick<Pc, "name" | "inspiration" | "conditions" | "currentHp" | "maxHp" | "tempHp"> & {
+  visual?: ParticipantVisual;
+};
+
 /** One character on one line. The caller wraps it in the link or button that opens it. */
 export function PartyRow({ pc, playerName }: { pc: Pc; playerName?: string }) {
-  const about = [`${pc.className} ${pc.level}`, playerName].filter(Boolean).join(" · ");
+  return (
+    <CharacterRow character={pc} about={[`${pc.className} ${pc.level}`, playerName].filter(Boolean).join(" · ")}>
+      <RowStat label="AC" name="Armor class" value={pc.ac} />
+      <RowStat label="Init" name="Initiative" value={formatMod(getInitiativeBonus(pc))} className="max-sm:hidden" />
+      <RowStat label="PP" name="Passive perception" value={getPassivePerception(pc)} />
+    </CharacterRow>
+  );
+}
 
+/** The line itself, for a character of which only parts are known. */
+export function CharacterRow({
+  character: c, about, tag, children,
+}: {
+  character: Character;
+  about: string;
+  tag?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <span className="flex min-h-14 w-full items-center gap-3 px-2 py-1.5">
-      <ParticipantAvatar name={pc.name} visual={pc.visual} size="sm" />
+      <ParticipantAvatar name={c.name} visual={c.visual} size="sm" />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-base font-bold leading-tight">{pc.name}</span>
-          {pc.inspiration && (
+          <span className="truncate text-base font-bold leading-tight">{c.name}</span>
+          {tag}
+          {c.inspiration && (
             <span title="Has inspiration" className="shrink-0 text-accent">
               <Zap size={15} aria-hidden />
               <span className="sr-only">Has inspiration</span>
@@ -22,29 +44,39 @@ export function PartyRow({ pc, playerName }: { pc: Pc; playerName?: string }) {
           )}
         </span>
         <span className="block truncate text-sm text-muted">{about}</span>
-        {pc.conditions.length > 0 && (
+        {c.conditions.length > 0 && (
           <span className="mt-0.5 flex flex-wrap gap-1">
-            {pc.conditions.map((c) => <ConditionChip key={c} label={c} />)}
+            {c.conditions.map((name) => <ConditionChip key={name} label={name} />)}
           </span>
         )}
       </span>
-      <Stat label="AC" name="Armor class" value={pc.ac} />
-      <Stat label="Init" name="Initiative" value={formatMod(getInitiativeBonus(pc))} className="max-sm:hidden" />
-      <Stat label="PP" name="Passive perception" value={getPassivePerception(pc)} />
-      <span className="flex w-20 shrink-0 flex-col gap-1 sm:w-24">
-        <span className="whitespace-nowrap text-right font-mono text-base font-bold leading-none">
-          <span className="sr-only">Hit points </span>
-          {pc.currentHp}
-          <span className="font-normal text-muted">/{pc.maxHp}</span>
-          {pc.tempHp > 0 && <span className="text-hp-temp"> +{pc.tempHp}</span>}
-        </span>
-        <HpBar current={pc.currentHp} max={pc.maxHp} className="h-1.5" />
+      {children}
+      <span className="w-20 shrink-0 sm:w-24">
+        <HitPoints current={c.currentHp} max={c.maxHp} temp={c.tempHp} />
       </span>
     </span>
   );
 }
 
-const Stat = ({
+export const HitPoints = ({
+  current, max, temp,
+}: {
+  current: number | null;
+  max: number | null;
+  temp: number | null;
+}) => (
+  <span className="flex flex-col gap-1">
+    <span className="whitespace-nowrap text-right font-mono text-base font-bold leading-none">
+      <span className="sr-only">Hit points </span>
+      {current ?? "–"}
+      <span className="font-normal text-muted">/{max ?? "–"}</span>
+      {(temp ?? 0) > 0 && <span className="text-hp-temp"> +{temp}</span>}
+    </span>
+    <HpBar current={current ?? 0} max={max ?? 0} className="h-1.5" />
+  </span>
+);
+
+export const RowStat = ({
   label, name, value, className = "",
 }: {
   label: string;

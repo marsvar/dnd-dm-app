@@ -63,14 +63,14 @@ export default function PlayerRecoverPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-2xl px-6 pb-16 pt-12">
+    <div className="mx-auto w-full max-w-2xl">
       <SectionTitle
         title="Finish your assignment"
         subtitle="Pick the character that needs to be assigned to you."
       />
 
       {loading ? <Card className="text-sm text-muted">Loading recovery options…</Card> : null}
-      {error ? <Card className="border-red-500/40 bg-red-500/5 text-sm text-red-700">{error}</Card> : null}
+      {error ? <Card className="border-hp-low bg-hp-low-bg text-hp-low">{error}</Card> : null}
 
       {!loading && attempts.length === 0 ? (
         <Card className="text-sm text-muted">No pending assignments found.</Card>

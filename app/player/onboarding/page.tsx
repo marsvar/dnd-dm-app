@@ -108,7 +108,7 @@ export default function PlayerOnboardingPage() {
   const form = (
     <div className="space-y-6">
       {error ? (
-        <Card className="border-red-500/40 bg-red-500/5 text-sm text-red-700">{error}</Card>
+        <Card className="border-hp-low bg-hp-low-bg text-hp-low">{error}</Card>
       ) : null}
 
       {!inviteMode ? (
@@ -185,7 +185,7 @@ export default function PlayerOnboardingPage() {
   if (success) {
     return (
       <WizardLayout
-        step={3}
+        step={inviteMode ? 3 : undefined}
         title="Character ready"
         subtitle="Your character has been assigned to you."
         showBack={false}
@@ -214,7 +214,7 @@ export default function PlayerOnboardingPage() {
 
   return (
     <WizardLayout
-      step={inviteMode ? 3 : 1}
+      step={inviteMode ? 3 : undefined}
       title={inviteMode ? "Create your character" : "Create a character"}
       subtitle={inviteMode ? "This character will be assigned to you automatically." : "Choose a campaign and start with the basics."}
       showBack={inviteMode}

@@ -84,7 +84,10 @@ const plainButtonClass =
 const menuItemClass =
   "flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-base transition-colors hover:bg-surface-strong hover:text-foreground";
 
-const railItemClass =
+/** The menu on the left. `data-rail` on the element makes the layout leave room for it. */
+export const railClass =
+  "fixed inset-y-0 left-0 z-20 hidden w-[var(--rail-width)] flex-col gap-0.5 overflow-y-auto border-r border-line bg-surface p-1.5 lg:flex";
+export const railItemClass =
   "flex w-full flex-col items-center gap-0.5 rounded-lg px-1 py-1.5 text-[0.8125rem] font-medium leading-tight transition-colors hover:bg-surface-strong hover:text-foreground";
 
 const WaitingCount = ({ count }: { count: number }) => (
@@ -168,7 +171,7 @@ export const Nav = () => {
         <nav
           data-rail
           aria-label="Main menu"
-          className="fixed inset-y-0 left-0 z-20 hidden w-[var(--rail-width)] flex-col gap-0.5 overflow-y-auto border-r border-line bg-surface p-1.5 lg:flex"
+          className={railClass}
         >
           {dmLinks.map(({ href, label, Icon }) => (
             <Link

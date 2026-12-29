@@ -9,7 +9,7 @@ type InviteChangedBannerProps = {
 
 export default function InviteChangedBanner({ onRestart }: InviteChangedBannerProps) {
   return (
-    <Card className="border-accent/30 bg-accent/5">
+    <Card className="border-accent bg-accent-soft">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <p className="text-sm font-semibold text-foreground">Invite changed</p>
