@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Shield } from "lucide-react";
 import { safeNextPath, withNext } from "../lib/auth/nextPath";
@@ -9,7 +9,6 @@ import { createSupabaseClient } from "../lib/supabase/client";
 import { Button, Input } from "../components/ui";
 
 export default function SignupPage() {
-  const router = useRouter();
   const next = safeNextPath(useSearchParams().get("next"));
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -44,8 +43,8 @@ export default function SignupPage() {
         setNeedsConfirmation(true);
         return;
       }
-      router.push(next ?? "/select-role");
-      router.refresh();
+      // A full load: the router may have cached the signed-out redirect back to /login.
+      window.location.assign(next ?? "/start");
     } finally {
       setLoading(false);
     }

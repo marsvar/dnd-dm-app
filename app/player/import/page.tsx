@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import WizardLayout from "../welcome/WizardLayout";
 import { clearActionId, getActionId } from "../welcome/actionId";
 import { Button, Card, Checkbox, FieldLabel, Input, Select } from "../../components/ui";
 import { useAppStore } from "../../lib/store/appStore";
+import { usePlayerSession } from "../../lib/store/usePlayerSession";
+import { groupCampaigns } from "../../lib/engine/campaignSelectors";
 import type { Pc } from "../../lib/models/types";
 
 type ImportResponse = { pc: Omit<Pc, "id"> };
@@ -32,9 +34,11 @@ const SRD_RACES = ["Dwarf", "Elf", "Halfling", "Human", "Dragonborn", "Gnome", "
 export default function PlayerImportPage() {
   const router = useRouter();
   const { state } = useAppStore();
-  const campaigns = state.campaigns;
+  const { campaignId: openCampaignId, openPlayerCampaign } = usePlayerSession();
+  // Joining with a new character is for campaigns someone else leads.
+  const campaigns = useMemo(() => groupCampaigns(state.campaigns).played, [state.campaigns]);
   const [inviteMode, setInviteMode] = useState(false);
-  const [campaignId, setCampaignId] = useState(campaigns[0]?.id ?? "");
+  const [campaignId, setCampaignId] = useState("");
   const [characterId, setCharacterId] = useState("");
   const [importing, setImporting] = useState(false);
   const [preview, setPreview] = useState<Omit<Pc, "id"> | null>(null);
@@ -52,9 +56,9 @@ export default function PlayerImportPage() {
 
   useEffect(() => {
     if (campaigns.length && !campaignId) {
-      setCampaignId(campaigns[0].id);
+      setCampaignId((campaigns.find((c) => c.id === openCampaignId) ?? campaigns[0]).id);
     }
-  }, [campaigns, campaignId]);
+  }, [campaigns, campaignId, openCampaignId]);
 
   const canImport = characterId.trim().length > 0 && (!inviteMode ? Boolean(campaignId) : true);
 
@@ -90,6 +94,8 @@ export default function PlayerImportPage() {
           actionId: getActionId(),
           payload: preview,
           campaignId: inviteMode ? undefined : campaignId,
+          // Outside an invite the action id alone stops duplicates.
+          allowNew: !inviteMode,
         }),
       });
 
@@ -102,6 +108,7 @@ export default function PlayerImportPage() {
         throw new Error(data?.error ?? "Create failed");
       }
 
+      if (!inviteMode) openPlayerCampaign(campaignId);
       setSuccess(true);
       clearActionId();
     } catch (err) {
@@ -119,14 +126,14 @@ export default function PlayerImportPage() {
     return (
       <WizardLayout
         step={3}
-        title="PC ready"
+        title="Character ready"
         subtitle="Your imported character has been assigned to you."
       >
         <div className="space-y-4">
           <Card className="text-sm text-muted">
-            You can return to My PCs or import another character later.
+            Open it now. You can import another character later.
           </Card>
-          <Button type="button" onClick={openMyPcs}>Go to My PCs</Button>
+          <Button type="button" onClick={openMyPcs}>Open character</Button>
         </div>
       </WizardLayout>
     );
@@ -212,7 +219,7 @@ export default function PlayerImportPage() {
             <Button type="button" onClick={fetchPreview} disabled={!canImport || importing}>
               {importing ? "Fetching…" : "Fetch preview"}
             </Button>
-            <Button type="button" variant="outline" onClick={() => router.push("/player/welcome?step=choose") }>
+            <Button type="button" variant="outline" onClick={() => router.push(inviteMode ? "/player/welcome?step=choose" : "/player")}>
               Back
             </Button>
           </div>

@@ -1,18 +1,6 @@
-import type { ActiveRole } from "../store/roleStore";
+import { getRouteMode } from "../auth/routeMode.ts";
 
-type CombatPillArgs = {
-  pathname: string;
-  activeRole: ActiveRole;
-  hasRunning: boolean;
-};
-
-export function shouldShowCombatActivePill({
-  pathname,
-  activeRole,
-  hasRunning,
-}: CombatPillArgs): boolean {
-  if (!hasRunning) return false;
-  if (activeRole !== "dm") return false;
-  if (pathname.startsWith("/player")) return false;
-  return pathname !== "/encounters/player";
+/** The pill leads the DM back to combat, so it hides there and outside the DM pages. */
+export function shouldShowCombatActivePill(pathname: string, hasRunning: boolean): boolean {
+  return hasRunning && getRouteMode(pathname) === "dm" && pathname !== "/encounters/player";
 }

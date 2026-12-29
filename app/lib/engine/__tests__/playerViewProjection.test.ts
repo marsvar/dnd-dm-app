@@ -64,7 +64,6 @@ test("buildPlayerViewSnapshot masks monsters and returns PCs", () => {
         inspiration: true,
         visual: { fallback: "initials", imageUrl: "https://example.com/sera.png" },
         notes: "secret",
-        pin: "4321",
       },
     ],
     encounters: [encounter],
@@ -89,7 +88,7 @@ test("buildPlayerViewSnapshot masks monsters and returns PCs", () => {
     { race, player_name, ac, inspiration, image: visual?.imageUrl },
     { race: "Elf", player_name: "Ada", ac: 14, inspiration: true, image: "https://example.com/sera.png" }
   );
-  assert.doesNotMatch(JSON.stringify(snapshot), /secret|4321/);
+  assert.doesNotMatch(JSON.stringify(snapshot), /secret/);
 });
 
 test("buildPlayerViewSnapshot returns empty when no active encounter", () => {

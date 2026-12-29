@@ -5,8 +5,12 @@ import { Button, Checkbox, Input, PageShell, SectionTitle, Skeleton } from "../c
 import { PcCard } from "../components/PcCard";
 import { useAppStore } from "../lib/store/appStore";
 import { DEFAULT_SKILL_PROFICIENCIES, getProficiencyBonus } from "../lib/engine/pcEngine";
+import { getPartyPcs, getUnplacedPcs } from "../lib/engine/campaignSelectors";
+import { useCampaignPlayers } from "../lib/player/useCampaignPlayers";
+import { CharacterPlayer } from "../components/CharacterPlayer";
+import { InviteLink } from "../components/InviteLink";
 import type { Pc } from "../lib/models/types";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 
 function parseDndBeyondId(input: string): string | null {
   const trimmed = input.trim();
@@ -27,7 +31,13 @@ const EMPTY_FORM = {
 };
 
 export default function PartyPage() {
-  const { state, addPc, updatePc, removePc } = useAppStore();
+  const { state, addPc, updatePc, removePc, addCampaignMember } = useAppStore();
+  const campaignId = state.activeCampaignId;
+  const party = getPartyPcs(state, campaignId);
+  const unplaced = getUnplacedPcs(state);
+  const { players, playerOf, assign, error: playersError } = useCampaignPlayers(campaignId);
+  const partyPlayerIds = new Set(party.map((pc) => playerOf(pc.id)?.user_id));
+  const waiting = players?.filter((p) => !partyPlayerIds.has(p.user_id)) ?? [];
   const [mounted, setMounted] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [isAddOpen, setIsAddOpen] = useState(false);
@@ -59,7 +69,7 @@ export default function PartyPage() {
           persistToCloud: persistImportedPc,
           importSource: "dndbeyond",
           importId: characterId,
-        });
+        }, campaignId ?? undefined);
         setDndInput("");
         setDndStatus({
           ok: true,
@@ -75,7 +85,7 @@ export default function PartyPage() {
   };
 
   const handleDndSyncAll = async () => {
-    const importedPcs = state.pcs.filter(
+    const importedPcs = party.filter(
       (pc) => pc.importSource === "dndbeyond" && pc.importId
     );
     if (importedPcs.length === 0) {
@@ -96,7 +106,6 @@ export default function PartyPage() {
           persistToCloud: pc.persistToCloud ?? true,
           importSource: "dndbeyond",
           importId: pc.importId,
-          pin: pc.pin ?? null,
         });
       })
     );
@@ -166,7 +175,7 @@ export default function PartyPage() {
         fallback: "initials",
         imageUrl: form.imageUrl.trim() || undefined,
       },
-    });
+    }, campaignId ?? undefined);
     setForm(EMPTY_FORM);
   };
 
@@ -256,6 +265,24 @@ export default function PartyPage() {
         </div>
       </div>
 
+      {/* Players who still need a character, and an invite for new ones */}
+      {mounted && campaignId && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <InviteLink campaignId={campaignId} label="Invite with a new character" />
+            <p className="text-sm text-muted">
+              The player makes the character. To hand over one below, use its own invite.
+            </p>
+          </div>
+          {waiting.length > 0 && (
+            <p className="text-sm text-foreground">
+              Joined without a character: {waiting.map((p) => p.display_name).join(", ")}
+            </p>
+          )}
+          {playersError && <p role="alert" className="text-sm text-accent">{playersError}</p>}
+        </div>
+      )}
+
       {/* PC list */}
       <div className="space-y-6">
         {!mounted ? (
@@ -264,9 +291,9 @@ export default function PartyPage() {
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-24 w-full" />
           </>
-        ) : state.pcs.length === 0 ? (
+        ) : party.length === 0 ? (
           <div className="rounded-xl border border-black/10 bg-surface-strong px-5 py-8 text-center">
-            <p className="text-sm font-medium text-foreground">No player characters yet</p>
+            <p className="text-sm font-medium text-foreground">No characters in this campaign yet</p>
             <p className="mt-1 text-sm text-muted">
               Use{" "}
               <button className="text-accent hover:underline" onClick={() => setIsAddOpen(true)}>
@@ -276,16 +303,46 @@ export default function PartyPage() {
             </p>
           </div>
         ) : (
-          state.pcs.map((pc) => (
+          party.map((pc) => (
             <PcCard
               key={pc.id}
               pc={pc}
+              player={
+                campaignId && (
+                  <CharacterPlayer
+                    pc={pc}
+                    campaignId={campaignId}
+                    players={players}
+                    player={playerOf(pc.id)}
+                    onAssign={assign}
+                  />
+                )
+              }
               onUpdate={handleUpdate(pc.id)}
               onRemove={() => removePc(pc.id)}
             />
           ))
         )}
       </div>
+
+      {mounted && unplaced.length > 0 && campaignId && (
+        <div className="space-y-2">
+          <p className="text-sm text-muted">Characters that are not in a campaign. Click one to add it here.</p>
+          <div className="flex flex-wrap gap-2">
+            {unplaced.map((pc) => (
+              <Button
+                key={pc.id}
+                variant="outline"
+                onClick={() => addCampaignMember(campaignId, pc.id)}
+                aria-label={`Add ${pc.name} to this campaign`}
+              >
+                <Plus size={14} aria-hidden />
+                <span className="ml-1">{pc.name}</span>
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* D&D Beyond import */}
       <div className="border-t border-black/10 pt-6">
@@ -314,7 +371,7 @@ export default function PartyPage() {
           />
           <span>Persist to database (sync across devices)</span>
         </label>
-        {state.pcs.some((pc) => pc.importSource === "dndbeyond" && pc.importId) && (
+        {party.some((pc) => pc.importSource === "dndbeyond" && pc.importId) && (
           <div className="mt-3">
             <Button
               variant="outline"

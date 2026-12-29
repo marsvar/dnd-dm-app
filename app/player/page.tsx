@@ -1,96 +1,79 @@
 "use client";
 
 /**
- * /player — "Who are you?" selector.
- * Players pick their campaign (if more than one exists) and then their
- * character; selections are persisted in usePlayerSession.
+ * /player — opens your character in the campaign you chose. With one character it
+ * goes straight there (or to the fight, when one is running). With several you pick.
+ * Without one you wait for the DM, or make your own.
  *
- * PCs assigned to the signed-in account open directly.
- * Party characters no player has taken yet are listed without their sheet. The
- * right PIN assigns the character to the signed-in player (checked in the
- * database). Without a PIN they are visible but inaccessible (the DM must set one).
- *
- * Cross-device access: the DM shares a link like /player?u=<dmUserId>.
- * On first visit, the player's browser stores the DM's userId and fetches
- * the DM's game state via connectToGame(). Subsequent visits auto-load
- * from the stored userId without needing the link again.
+ * A DM who opens "Player view" gets the same page with the whole party to pick from.
  */
 
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Lock } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createSupabaseClient } from "../lib/supabase/client";
+import { getPartyPcs, groupCampaigns, isLedCampaign } from "../lib/engine/campaignSelectors";
+import type { Pc } from "../lib/models/types";
 import { useAppStore } from "../lib/store/appStore";
+import { isCloudPending } from "../lib/store/cloudSync";
 import { usePlayerSession } from "../lib/store/usePlayerSession";
-import {
-  Button,
-  Card,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-  Input,
-  SectionTitle,
-} from "../components/ui";
+import { Button, Card, LinkButton, SectionTitle } from "../components/ui";
 import { ParticipantAvatar } from "../components/ParticipantAvatar";
-import {
-  claimCharacter,
-  fetchOpenCharacters,
-  listChoices,
-  type CharacterChoice,
-  type OpenCharacter,
-} from "../lib/player/playerCharacters";
 
-// Inner component — needs Suspense because useSearchParams opts out of static
-// rendering (Next.js requirement).
-function PlayerSelectContent() {
-  const { state, connectToGame } = useAppStore();
-  const { campaignId, setCampaignId, selectPc, clearSession } = usePlayerSession();
+const WAITING_RELOAD_MS = 20_000;
+
+async function isFighting(campaignId: string): Promise<boolean> {
+  const { data } = await createSupabaseClient()
+    .from("campaign_player_view")
+    .select("encounter:payload->active_encounter")
+    .eq("campaign_id", campaignId)
+    .maybeSingle();
+  return Boolean(data?.encounter);
+}
+
+export default function PlayerPage() {
+  const { state, cloudStatus, reloadFromCloud } = useAppStore();
+  const { campaignId, openPlayerCampaign, selectPc, hydrated } = usePlayerSession();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [needsAssignment, setNeedsAssignment] = useState(false);
+  const entered = useRef<string | null>(null);
 
-  // If the URL contains ?u=<dmUserId>, connect to that DM's game then
-  // strip the param so it doesn't persist in the address bar.
-  const connectParam = searchParams.get("u");
+  const pending = !hydrated || isCloudPending(cloudStatus);
+  const { played } = groupCampaigns(state.campaigns);
+  const campaign = state.campaigns.find((c) => c.id === campaignId) ?? null;
+  const pcs = campaign ? getPartyPcs(state, campaign.id) : [];
+  const isPreview = campaign !== null && isLedCampaign(campaign);
+  const onlyPc = !isPreview && pcs.length === 1 ? pcs[0] : null;
+  const isWaiting = !pending && campaign !== null && !isPreview && pcs.length === 0;
+
+  const enter = useCallback(
+    async (pcId: string, inCampaign: string) => {
+      selectPc(pcId);
+      const fighting = await isFighting(inCampaign).catch(() => false);
+      router.replace(fighting ? "/player/encounter" : "/player/character");
+    },
+    [router, selectPc]
+  );
+
+  const onlyPlayedId = played.length === 1 ? played[0].id : null;
+  const openCampaignId = campaign?.id ?? null;
+  const onlyPcId = onlyPc?.id ?? null;
   useEffect(() => {
-    if (connectParam) {
-      connectToGame(connectParam);
-      router.replace("/player");
+    if (pending) return;
+    if (!openCampaignId) {
+      if (onlyPlayedId) openPlayerCampaign(onlyPlayedId);
+      else router.replace("/start");
+    } else if (onlyPcId && entered.current !== openCampaignId) {
+      entered.current = openCampaignId;
+      void enter(onlyPcId, openCampaignId);
     }
-  }, [connectParam, connectToGame, router]);
+  }, [pending, openCampaignId, onlyPlayedId, onlyPcId, openPlayerCampaign, enter, router]);
 
-  // Characters assigned to the signed-in account open without a PIN.
-  const [ownPcIds, setOwnPcIds] = useState<Set<string>>(new Set());
-  const [openCharacters, setOpenCharacters] = useState<OpenCharacter[]>([]);
+  // The character shows up here on its own once the DM assigns it.
   useEffect(() => {
-    let ignore = false;
-    const loadOwnPcs = async () => {
-      const supabase = createSupabaseClient();
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
-      const [{ data }, open] = await Promise.all([
-        supabase.from("pc_assignments").select("pc_id").eq("user_id", session.user.id),
-        fetchOpenCharacters(supabase).catch(() => []),
-      ]);
-      if (ignore) return;
-      setOwnPcIds(new Set((data ?? []).map((row) => row.pc_id as string)));
-      setOpenCharacters(open);
-    };
-    loadOwnPcs().catch(() => null);
-    return () => {
-      ignore = true;
-    };
-  }, []);
-
-  const campaigns = state.campaigns;
-
-  // Auto-select the only campaign when there is exactly one.
-  useEffect(() => {
-    if (campaigns.length === 1 && campaignId !== campaigns[0].id) {
-      setCampaignId(campaigns[0].id);
-    }
-  }, [campaigns, campaignId, setCampaignId]);
+    if (!isWaiting) return;
+    const timer = setInterval(() => void reloadFromCloud(), WAITING_RELOAD_MS);
+    return () => clearInterval(timer);
+  }, [isWaiting, reloadFromCloud]);
 
   useEffect(() => {
     let ignore = false;
@@ -110,262 +93,90 @@ function PlayerSelectContent() {
     };
   }, []);
 
-  // Scoped to the selected campaign, or everything when none is selected
-  // (zero-campaign legacy mode).
-  const visiblePcs = useMemo(
-    () => listChoices(state.pcs, state.campaignMembers, openCharacters, campaignId),
-    [campaignId, state.pcs, state.campaignMembers, openCharacters]
-  );
-
-  // PIN dialog state
-  const [pendingPc, setPendingPc] = useState<CharacterChoice | null>(null);
-  const [pinInput, setPinInput] = useState("");
-  const [pinError, setPinError] = useState<string | null>(null);
-  const [checkingPin, setCheckingPin] = useState(false);
-
-  function handlePcClick(pc: CharacterChoice) {
-    if (ownPcIds.has(pc.id)) {
-      selectPc(pc.id);
-      router.push("/player/character");
-      return;
-    }
-    if (!pc.hasPin) return; // no PIN = inaccessible
-    setPendingPc(pc);
-    setPinInput("");
-    setPinError(null);
+  if (pending || !campaign || onlyPc) {
+    return (
+      <p role="status" className="py-20 text-center text-sm text-muted">
+        Opening your character…
+      </p>
+    );
   }
-
-  async function handlePinSubmit() {
-    if (!pendingPc || checkingPin) return;
-    const wrongPin = "Incorrect PIN. Try again.";
-    if (!pendingPc.isOpen) {
-      if (pinInput !== state.pcs.find((pc) => pc.id === pendingPc.id)?.pin) {
-        setPinError(wrongPin);
-        return;
-      }
-      selectPc(pendingPc.id);
-      setPendingPc(null);
-      router.push("/player/character");
-      return;
-    }
-    setCheckingPin(true);
-    try {
-      if (await claimCharacter(createSupabaseClient(), pendingPc.id, pinInput)) {
-        selectPc(pendingPc.id);
-        // A full page load, so the store fetches the character.
-        window.location.assign("/player/character");
-        return;
-      }
-      setPinError(wrongPin);
-    } catch {
-      setPinError("Could not check the PIN. Try again.");
-    }
-    setCheckingPin(false);
-  }
-
-  function handleDialogClose() {
-    setPendingPc(null);
-    setPinInput("");
-    setPinError(null);
-  }
-
-  // Show campaign picker when there are multiple campaigns and none is selected.
-  const needsCampaignPick = campaigns.length > 1 && !campaignId;
 
   return (
-    <div className="flex min-h-[calc(100dvh-65px)] flex-col items-center justify-start px-4 pt-12">
-      <div className="w-full max-w-md">
-        {needsAssignment ? (
-          <Card className="mb-6 border-accent/30 bg-accent/5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-foreground">Assignment needed</p>
-                <p className="text-xs text-muted">
-                  Finish assigning your character to unlock your player view.
-                </p>
-              </div>
-              <Button type="button" variant="outline" onClick={() => router.push("/player/recover") }>
-                Recover
-              </Button>
+    <div className="mx-auto w-full max-w-md">
+      {needsAssignment ? (
+        <Card className="mb-6 border-accent/30 bg-accent/5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-foreground">Assignment needed</p>
+              <p className="text-xs text-muted">
+                Finish assigning your character to unlock your player view.
+              </p>
             </div>
-          </Card>
-        ) : null}
-        {/* --- Campaign picker --- */}
-        {campaigns.length > 1 && (
-          <div className="mb-8">
-            <SectionTitle
-              title="Select campaign"
-              subtitle="Choose the campaign you're playing in."
-            />
-            <ul className="flex flex-col gap-3">
-              {campaigns.map((c) => (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    onClick={() => setCampaignId(c.id)}
-                    className="w-full text-left"
-                  >
-                    <Card
-                      className={`flex items-center gap-4 transition-shadow hover:shadow-xl active:scale-[0.98] ${
-                        campaignId === c.id ? "border-accent shadow-[0_0_0_2px_var(--accent)]" : ""
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-base font-semibold text-foreground">
-                          {c.name}
-                        </p>
-                        {c.description && (
-                          <p className="truncate text-sm text-muted">{c.description}</p>
-                        )}
-                      </div>
-                      {campaignId === c.id && (
-                        <div className="shrink-0 rounded-full bg-accent/10 px-3 py-1 text-xs font-semibold text-accent">
-                          Selected
-                        </div>
-                      )}
-                    </Card>
-                  </button>
+            <Button type="button" variant="outline" onClick={() => router.push("/player/recover")}>
+              Recover
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
+      {isWaiting ? (
+        <>
+          <SectionTitle
+            title="No character yet"
+            subtitle={`Your DM can give you one in ${campaign.name}, and it opens here by itself. You can also make your own.`}
+          />
+          <div className="mt-6 flex flex-wrap gap-3">
+            <LinkButton href="/player/onboarding">Create a character</LinkButton>
+            <LinkButton href="/player/import" variant="outline">
+              Import from D&amp;D Beyond
+            </LinkButton>
+          </div>
+        </>
+      ) : (
+        <>
+          <SectionTitle
+            title={isPreview ? "Player view" : "Choose your character"}
+            subtitle={
+              isPreview
+                ? "Pick a character to see what its player sees. Changes you make here are saved."
+                : campaign.name
+            }
+          />
+          {pcs.length === 0 ? (
+            <Card className="py-10 text-center text-sm text-muted">
+              No characters in this campaign yet. Add them on the Party page.
+            </Card>
+          ) : (
+            <ul className="mt-6 flex flex-col gap-3">
+              {pcs.map((pc) => (
+                <li key={pc.id}>
+                  <CharacterButton pc={pc} onOpen={() => void enter(pc.id, campaign.id)} />
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-
-        {/* --- PC picker (hidden until campaign is resolved) --- */}
-        {!needsCampaignPick && (
-          <>
-            <SectionTitle
-              title="Who are you?"
-              subtitle="Select your character to open your player view."
-            />
-
-            {visiblePcs.length === 0 ? (
-              <Card className="text-center text-sm text-muted py-10">
-                {campaignId
-                  ? "No characters in this campaign yet. Ask your DM to add players."
-                  : "No characters yet. Ask your DM to add players in the Party tab."}
-              </Card>
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {visiblePcs.map((pc) => {
-                  const isOwn = ownPcIds.has(pc.id);
-                  const hasPin = pc.hasPin;
-                  const canOpen = isOwn || hasPin;
-                  return (
-                    <li key={pc.id}>
-                      <button
-                        type="button"
-                        onClick={() => handlePcClick(pc)}
-                        disabled={!canOpen}
-                        className="w-full text-left disabled:cursor-not-allowed"
-                        aria-label={
-                          isOwn
-                            ? `Open ${pc.name}`
-                            : hasPin
-                            ? `Select ${pc.name} — enter PIN`
-                            : `${pc.name} — no PIN set, ask your DM`
-                        }
-                      >
-                        <Card
-                          className={`flex items-center gap-4 transition-shadow ${
-                            canOpen
-                              ? "hover:shadow-xl active:scale-[0.98]"
-                              : "opacity-50"
-                          }`}
-                        >
-                          <ParticipantAvatar
-                            name={pc.name}
-                            visual={pc.visual}
-                            size="lg"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-base font-semibold text-foreground">
-                              {pc.name}
-                            </p>
-                            <p className="truncate text-sm text-muted">
-                              {pc.playerName && (
-                                <span className="mr-2 text-accent">{pc.playerName}</span>
-                              )}
-                              {[pc.race, pc.className, `Level ${pc.level}`]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </p>
-                          </div>
-                          {isOwn ? (
-                            <div className="shrink-0 rounded-full bg-accent/10 px-3 py-1 text-xs font-semibold text-accent">
-                              Your character
-                            </div>
-                          ) : hasPin ? (
-                            <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-black/10 px-3 py-1 text-xs font-semibold text-muted">
-                              <Lock className="h-3 w-3" />
-                              Enter PIN
-                            </div>
-                          ) : (
-                            <div className="shrink-0 text-right text-xs text-muted/60">
-                              Ask your DM
-                              <br />
-                              for a PIN
-                            </div>
-                          )}
-                        </Card>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </>
-        )}
-
-        <p className="mt-8 text-center text-xs text-muted">
-          Not you?{" "}
-          <Button variant="ghost" className="text-xs" onClick={() => clearSession()}>
-            Change character
-          </Button>
-        </p>
-      </div>
-
-      {/* --- PIN dialog --- */}
-      <Dialog open={Boolean(pendingPc)} onOpenChange={(open) => !open && handleDialogClose()}>
-        {pendingPc && (
-          <DialogContent maxWidth="sm">
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <DialogTitle>Enter PIN for {pendingPc.name}</DialogTitle>
-              <DialogClose asChild>
-                <Button variant="ghost" className="px-2 py-1 text-xs" aria-label="Close">
-                  ✕
-                </Button>
-              </DialogClose>
-            </div>
-
-            <div className="space-y-3">
-              <Input
-                type="password"
-                placeholder="PIN"
-                value={pinInput}
-                onChange={(e) => { setPinInput(e.target.value); setPinError(null); }}
-                onKeyDown={(e) => e.key === "Enter" && handlePinSubmit()}
-                autoFocus
-                className={pinError ? "border-red-400 focus:border-red-400" : ""}
-              />
-              {pinError && (
-                <p className="text-xs text-red-500">{pinError}</p>
-              )}
-              <Button className="w-full" onClick={handlePinSubmit} disabled={checkingPin}>
-                {checkingPin ? "Checking…" : "Access character"}
-              </Button>
-            </div>
-          </DialogContent>
-        )}
-      </Dialog>
+          )}
+        </>
+      )}
     </div>
   );
 }
 
-export default function PlayerSelectPage() {
+function CharacterButton({ pc, onOpen }: { pc: Pc; onOpen: () => void }) {
   return (
-    <Suspense>
-      <PlayerSelectContent />
-    </Suspense>
+    <button
+      type="button"
+      onClick={onOpen}
+      className="w-full rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+    >
+      <Card className="flex items-center gap-4 transition-colors hover:border-accent">
+        <ParticipantAvatar name={pc.name} visual={pc.visual} size="lg" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-base font-semibold text-foreground">{pc.name}</p>
+          <p className="truncate text-sm text-muted">
+            {[pc.race, pc.className, `Level ${pc.level}`].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+      </Card>
+    </button>
   );
 }

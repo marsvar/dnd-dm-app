@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 import { useAppStore } from "../store/appStore";
-import { rollLogText } from "./playerCharacters";
+import { rollLogText } from "./rollLog";
 
 export type PlayerRoll = {
   mode: "digital" | "manual";

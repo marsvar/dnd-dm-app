@@ -28,7 +28,7 @@ Before starting, set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_K
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Sign up or log in with email and password. On first load you'll choose your role (DM or Player). DM tools require an account; players join via a shareable invite link.
+Sign up or log in with email and password. You see the campaigns you lead and the campaigns you play in, and your role follows the one you open. Players join with an invite link, which can include the character they will play.
 
 ## Other commands
 

@@ -8,6 +8,7 @@
  */
 import type { AppState, Campaign, Encounter, EncounterBaseline } from "../models/types";
 import type { EncounterEvent } from "../engine/encounterEvents";
+import { groupCampaigns } from "../engine/campaignSelectors.ts";
 
 export const SYNC_TABLES = [
   "campaigns",
@@ -451,12 +452,10 @@ export function mergeRemote(
     () => false
   );
 
+  // The active campaign is the one open on the DM pages, so it must be the user's own.
+  const { led } = groupCampaigns(campaigns);
   const activeCampaignId =
-    local.activeCampaignId && campaignIds.has(local.activeCampaignId)
-      ? local.activeCampaignId
-      : campaigns.length === 1
-        ? campaigns[0].id
-        : null;
+    led.find((c) => c.id === local.activeCampaignId)?.id ?? (led.length === 1 ? led[0].id : null);
 
   return {
     ...local,

@@ -61,13 +61,18 @@ function EncounterRunner() {
   const isMobile = useIsMobile();
   const siteHeaderHeight = useSiteHeaderHeight();
 
+  const encounters = useMemo(
+    () => state.encounters.filter((e) => e.campaignId === state.activeCampaignId),
+    [state.encounters, state.activeCampaignId]
+  );
+
   // A link to an encounter that is gone falls back to the running or first one.
   const wantedId = pickedId ?? linkedId;
-  const selectedId = state.encounters.some((e) => e.id === wantedId) ? wantedId : null;
+  const selectedId = encounters.some((e) => e.id === wantedId) ? wantedId : null;
 
   const selectedEncounter = useMemo(() => {
-    return getDefaultEncounter(state.encounters, selectedId);
-  }, [selectedId, state.encounters]);
+    return getDefaultEncounter(encounters, selectedId);
+  }, [selectedId, encounters]);
 
   const monstersById = useMemo(() => {
     return new Map(state.monsters.map((monster) => [monster.id, monster]));
@@ -236,7 +241,7 @@ function EncounterRunner() {
                           value={selectedEncounter.id}
                           onChange={(event) => setPickedId(event.target.value)}
                         >
-                          {state.encounters.map((encounter) => (
+                          {encounters.map((encounter) => (
                             <option key={encounter.id} value={encounter.id}>
                               {encounter.name}
                             </option>

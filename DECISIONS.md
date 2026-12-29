@@ -78,6 +78,8 @@ Decisions made about this project. Record a new entry whenever a significant arc
 
 **Date:** 2026-03-01 (initially "read-only companion"; revised 2026-03-01 to "interactive")
 
+> The PIN part was replaced on 2026-12-29, see “The DM decides who plays a character”.
+
 **Decision:** This is a DM tool with an interactive player companion. The DM view is primary. Each player gets PIN-gated access to their own character. Players can edit their PC sheet, record rolls (digital d20 or manual entry) during and outside of combat, and follow the encounter view. Full real-time multi-device collaboration is still deferred (requires backend sync).
 
 **Reasoning:** Player PC editing was already functional (same `updatePc` path the DM uses). Adding PIN gating and roll recording is low complexity and high table value. The "read-only" framing was premature — local-first apps can safely give each player write access to their own PC without multi-device sync. Rolls recorded to the `ROLL_RECORDED` event log give the DM visibility without extra coordination.
@@ -136,8 +138,22 @@ Decisions made about this project. Record a new entry whenever a significant arc
 
 **Date:** 2026-12-29
 
+> `list_open_characters()`, `claim_character()` and the PIN were replaced the same day, see the next entry.
+
 **Decision:** Row level security gives a player the campaign, their own characters and `campaign_player_view`. Notes, log, encounters, encounter events and other characters are for DMs only. A party character nobody plays yet is listed by `list_open_characters()` without its sheet, and `claim_character()` checks the PIN in the database and assigns the character to the player.
 
 **Reasoning:** Players could read everything in the campaign, including DM notes, exact monster HP and every PIN, because the player pages filtered it in the browser. A filter in the browser protects nothing.
 
 **Consequences:** Whatever a player page needs about others must be added to the snapshot. A character opened with a PIN now belongs to that account, so its changes are saved. The DM can free it by taking it out of the party and adding it back.
+
+---
+
+## The DM decides who plays a character, and the role follows the campaign
+
+**Date:** 2026-12-29
+
+**Decision:** There is no global DM/Player choice and no PIN. One list shows the campaigns you lead and the campaigns you play in, and opening one gives you that role. The DM gives a character to a player with an invite link for that character, or with "Played by" on the Party page, where it can also be swapped or taken back. A player can only read characters assigned to them.
+
+**Reasoning:** The same person can lead one campaign and play in another. The global choice said nothing about what they could access, and a PIN is a shared secret on top of an account that already identifies the player.
+
+**Consequences:** `pc_assignments` alone decides who may read a character. Having created it no longer gives access, so a swap takes effect at once in the database. A page the player already has open keeps its copy until it reloads. A used link does not bring a character back after the DM took it.

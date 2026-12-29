@@ -48,13 +48,6 @@ async function upsertPlayerView(
   }, { onConflict: "campaign_id" });
 }
 
-// ── localStorage keys ───────────────────────────────────────────────────────
-
-// localStorage key that stores the DM's user ID when a player has connected
-// via a /player?u=<dmUserId> link. Persists across page reloads so the player
-// doesn't need to re-enter the link every session.
-const PLAYER_CONNECT_KEY = "dnd_player_connect_id";
-
 /**
  * v8 fields are optional in addPc so callers that don't supply them get
  * sensible defaults.  All other Pc fields (minus id) are still required.
@@ -94,12 +87,13 @@ type AppStore = {
   /** Whether local changes have reached the cloud. */
   cloudStatus: CloudStatus;
   retryCloudSync: () => void;
-  /** Refresh from the cloud after a player opens the DM's link. */
-  connectToGame: (dmUserId: string) => Promise<void>;
+  /** Loads what others changed, such as a character the DM just assigned. */
+  reloadFromCloud: () => Promise<void>;
   addMonster: (monster: Omit<Monster, "id" | "source"> & { source?: Monster["source"] }) => void;
   updateMonster: (id: string, updates: Partial<Monster>) => void;
   removeMonster: (id: string) => void;
-  addPc: (pc: AddPcInput) => void;
+  /** Adds the character to the campaign's party when one is given. */
+  addPc: (pc: AddPcInput, campaignId?: string) => void;
   updatePc: (id: string, updates: Partial<Pc>) => void;
   removePc: (id: string) => void;
   addEncounter: (name: string, location?: string, campaignId?: string) => string;
@@ -513,16 +507,21 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
     }));
   }, []);
 
-  const addPc = useCallback((pc: AddPcInput) => {
+  const addPc = useCallback((pc: AddPcInput, campaignId?: string) => {
+    const id = createId();
+    const memberId = createId();
     setState((prev) => ({
       ...prev,
+      campaignMembers: campaignId
+        ? [...prev.campaignMembers, { id: memberId, campaignId, pcId: id }]
+        : prev.campaignMembers,
       pcs: [
         ...prev.pcs,
         {
           // Spread caller values first, then apply v8 defaults via ?? so
           // existing keys win and TypeScript doesn't raise TS2783.
           ...pc,
-          id: createId(),
+          id,
           visual: normalizeVisual(pc.visual),
           persistToCloud: pc.persistToCloud ?? true,
           deathSaves: pc.deathSaves ?? { ...DEFAULT_DEATH_SAVES },
@@ -914,13 +913,8 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
     setState(assignCloudIds(seedState, createId));
   }, []);
 
-  /**
-   * Called when a player opens /player?u=<dmUserId>. Access comes from campaign
-   * membership, so this only refreshes what the signed-in player can already see.
-   */
-  const connectToGame = useCallback(async (dmUserId: string) => {
-    window.localStorage.setItem(PLAYER_CONNECT_KEY, dmUserId);
-    await cloudRef.current?.retry();
+  const reloadFromCloud = useCallback(async () => {
+    await cloudRef.current?.reload();
   }, []);
 
   const value = useMemo(
@@ -930,7 +924,7 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
       syncing,
       cloudStatus,
       retryCloudSync,
-      connectToGame,
+      reloadFromCloud,
       addMonster,
       updateMonster,
       removeMonster,
@@ -967,7 +961,7 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
       syncing,
       cloudStatus,
       retryCloudSync,
-      connectToGame,
+      reloadFromCloud,
       addMonster,
       updateMonster,
       removeMonster,

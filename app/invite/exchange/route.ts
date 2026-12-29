@@ -75,10 +75,19 @@ export async function POST(req: NextRequest) {
     .eq("id", result.invite.campaign_id)
     .maybeSingle();
 
+  const { data: pc } = result.invite.pc_id
+    ? await admin
+        .from("pcs")
+        .select("name, race:data->>race, class_name:data->>className, level:data->>level, visual:data->visual")
+        .eq("id", result.invite.pc_id)
+        .maybeSingle()
+    : { data: null };
+
   const res = NextResponse.json({
     publicId: result.publicId,
     contextId: result.context.id,
     summary: campaign ?? null,
+    character: pc ?? null,
   });
 
   res.cookies.set(INVITE_CONTEXT_COOKIE, result.context.id, {

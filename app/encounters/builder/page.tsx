@@ -17,6 +17,7 @@ import {
   type EncounterDifficulty,
 } from "../../lib/engine/selectors";
 import { useAppStore } from "../../lib/store/appStore";
+import { getPartyPcs } from "../../lib/engine/campaignSelectors";
 import type { Encounter, Monster } from "../../lib/models/types";
 import { ExportMenu } from "../../components/ExportMenu";
 import { encounterToMarkdown, encounterToJSON, slugify } from "../../lib/export/formatters";
@@ -160,9 +161,14 @@ export default function EncounterBuilderPage() {
 
   const encounterNames = selectedEncounter?.participants.map((participant) => participant.name) ?? [];
 
+  const partyPcs = useMemo(
+    () => getPartyPcs({ pcs: state.pcs, campaignMembers: state.campaignMembers }, state.activeCampaignId),
+    [state.pcs, state.campaignMembers, state.activeCampaignId]
+  );
+
   const createPartyMembers = useMemo(
-    () => state.pcs.filter((pc) => createPartyIds.has(pc.id)),
-    [createPartyIds, state.pcs]
+    () => partyPcs.filter((pc) => createPartyIds.has(pc.id)),
+    [createPartyIds, partyPcs]
   );
 
   const selectedEncounterChallenges = useMemo(() => {
@@ -331,7 +337,7 @@ export default function EncounterBuilderPage() {
     if (!selectedEncounter || builderLocked) {
       return;
     }
-    setPartySelection(new Set(state.pcs.map((pc) => pc.id)));
+    setPartySelection(new Set(partyPcs.map((pc) => pc.id)));
     setIsPartyModalOpen(true);
   };
 
@@ -339,7 +345,7 @@ export default function EncounterBuilderPage() {
     if (!selectedEncounter || builderLocked || !partySelection.size) {
       return;
     }
-    state.pcs
+    partyPcs
       .filter((pc) => partySelection.has(pc.id))
       .forEach((pc) => {
         addEncounterParticipant(selectedEncounter.id, {
@@ -357,7 +363,7 @@ export default function EncounterBuilderPage() {
         });
       });
     setIsPartyModalOpen(false);
-  }, [addEncounterParticipant, builderLocked, partySelection, selectedEncounter, state.pcs]);
+  }, [addEncounterParticipant, builderLocked, partySelection, selectedEncounter, partyPcs]);
 
   const requestAddMonster = (monsterId: string) => {
     if (!selectedEncounter || builderLocked) {
@@ -873,7 +879,7 @@ export default function EncounterBuilderPage() {
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button
                     variant="outline"
-                    onClick={() => setCreatePartyIds(new Set(state.pcs.map((pc) => pc.id)))}
+                    onClick={() => setCreatePartyIds(new Set(partyPcs.map((pc) => pc.id)))}
                   >
                     Add entire party
                   </Button>
@@ -1229,7 +1235,7 @@ export default function EncounterBuilderPage() {
             <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 variant="outline"
-                onClick={() => setPartySelection(new Set(state.pcs.map((pc) => pc.id)))}
+                onClick={() => setPartySelection(new Set(partyPcs.map((pc) => pc.id)))}
               >
                 Select all
               </Button>
@@ -1238,7 +1244,12 @@ export default function EncounterBuilderPage() {
               </Button>
             </div>
             <div className="mt-3 max-h-72 space-y-2 overflow-auto">
-              {state.pcs.map((pc) => {
+              {partyPcs.length === 0 && (
+                <p className="text-sm text-muted">
+                  No characters in this campaign yet. Add them on the Party page.
+                </p>
+              )}
+              {partyPcs.map((pc) => {
                 const duplicate = existingPcRefIds.has(pc.id);
                 return (
                   <label

@@ -4,14 +4,14 @@ import { NextResponse, type NextRequest } from "next/server";
 /**
  * Auth proxy — two jobs:
  * 1. Refresh the Supabase session cookie on every request (keeps JWTs fresh).
- * 2. Redirect unauthenticated users away from DM routes to /login.
+ * 2. Redirect unauthenticated users to /login, and back again after sign-in.
  *
  * Public routes that never require auth:
- *   /login, /signup, /select-role, /player/**, /_next/**, /favicon.ico
+ *   /login, /signup, /player/welcome, /_next/**, /favicon.ico
  */
 
-const PUBLIC_PATHS = ["/login", "/signup", "/select-role", "/design-system", "/player"];
-const PUBLIC_PREFIXES = ["/player/", "/_next/", "/favicon"];
+const PUBLIC_PATHS = ["/login", "/signup", "/design-system", "/player/welcome"];
+const PUBLIC_PREFIXES = ["/_next/", "/favicon"];
 const INVITE_CONTEXT_COOKIE = "invite_context";
 const INVITE_FALLBACK_COOKIE = "invite_context_fallback";
 
@@ -103,6 +103,10 @@ export async function proxy(request: NextRequest) {
     }
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
+    loginUrl.search = "";
+    if (pathname !== "/" && pathname !== "/start") {
+      loginUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
+    }
     return NextResponse.redirect(loginUrl);
   }
 

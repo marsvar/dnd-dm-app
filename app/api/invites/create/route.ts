@@ -9,6 +9,8 @@ const MAX_EXPIRES_HOURS = 720;
 type CreateInviteBody = {
   campaignId?: string;
   role?: InviteRole;
+  /** The character the player gets. Without it, they create their own. */
+  pcId?: string;
   expiresInHours?: number;
 };
 
@@ -55,6 +57,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (body.pcId !== undefined) {
+    if (typeof body.pcId !== "string" || body.role !== "player") {
+      return NextResponse.json({ error: "Invalid pcId" }, { status: 400 });
+    }
+    const { data: pc } = await supabase
+      .from("pcs")
+      .select("id")
+      .eq("id", body.pcId)
+      .eq("campaign_id", body.campaignId)
+      .maybeSingle();
+    if (!pc) {
+      return NextResponse.json({ error: "Character not found" }, { status: 404 });
+    }
+  }
+
   const token = crypto.randomUUID();
   const expiresAt = getExpiresAt(expiresInHours);
 
@@ -64,6 +81,7 @@ export async function POST(req: NextRequest) {
     token,
     expires_at: expiresAt,
     created_by: user.id,
+    pc_id: body.pcId ?? null,
   });
 
   if (error) {
