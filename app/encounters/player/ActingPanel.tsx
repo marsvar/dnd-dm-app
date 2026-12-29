@@ -33,9 +33,9 @@ export function ActingPanel({ encounter, participant: p, target, onDamage }: Pro
       {isDefeated(p) ? (
         <p className="text-base text-muted">{p.name} is defeated.</p>
       ) : (
-        <AttackPanel key={p.id} encounter={encounter} attacker={p} attacks={attacks} target={target} onDamage={onDamage} />
+        <AttackPanel key={p.id} encounter={encounter} attacker={p} attacks={attacks} pc={source.pc} target={target} onDamage={onDamage} />
       )}
-      <CombatantFacts source={source} otherActions={actions.other} />
+      <CombatantFacts source={source} otherActions={actions.other} hasSpellList />
       {p.notes && <p className="whitespace-pre-wrap text-base leading-snug"><b>Notes</b> {p.notes}</p>}
       <AbilityGrid source={source} />
     </div>

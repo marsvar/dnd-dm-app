@@ -1,5 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mapDndBeyondCharacter } from "../../lib/data/dndbeyondImporter";
+import { addAlwaysPrepared, alwaysPreparedLists } from "../../lib/data/dndbeyondSpells";
+
+const DDB_URL = "https://character-service.dndbeyond.com/character/v5";
+
+const fetchDdb = (path: string) =>
+  fetch(`${DDB_URL}/${path}`, {
+    headers: { Accept: "application/json", "User-Agent": "dnd-dm-app-importer" },
+    signal: AbortSignal.timeout(10_000),
+  });
+
+/** Adds domain spells and the like. Without them the rest of the character still imports. */
+async function loadAlwaysPrepared(data: Record<string, unknown>) {
+  await Promise.allSettled(
+    alwaysPreparedLists(data).map(async ({ characterClassId, path }) => {
+      const res = await fetchDdb(path);
+      if (!res.ok) return;
+      const { data: spells } = await res.json();
+      if (Array.isArray(spells) && spells.length) addAlwaysPrepared(data, characterClassId, spells);
+    })
+  );
+}
 
 /**
  * GET /api/import-dndbeyond?id=<characterId>
@@ -20,15 +41,9 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const ddbUrl = `https://character-service.dndbeyond.com/character/v5/character/${characterId}`;
-
   let res: Response;
   try {
-    res = await fetch(ddbUrl, {
-      headers: { Accept: "application/json", "User-Agent": "dnd-dm-app-importer" },
-      // 10-second timeout via AbortSignal
-      signal: AbortSignal.timeout(10_000),
-    });
+    res = await fetchDdb(`character/${characterId}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Network error";
     return NextResponse.json(
@@ -70,6 +85,8 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const { data } = (json ?? {}) as { data?: Record<string, unknown> };
+    if (data) await loadAlwaysPrepared(data);
     const pc = mapDndBeyondCharacter(json);
     return NextResponse.json({ pc });
   } catch (err) {

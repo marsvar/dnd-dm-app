@@ -30,6 +30,7 @@ import {
   editEncounterParticipants,
   rebuildEncounterFromEvents,
   syncPcDeathSaves,
+  syncPcSpellSlot,
 } from "../engine/encounterEdits";
 import { canStartCombat, deleteCampaignFromState } from "../engine/campaignReducers";
 import { buildPlayerViewSnapshot } from "../engine/playerViewProjection";
@@ -691,7 +692,7 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
         });
 
         // --- PC side-effects ---
-        let updatedPcs = prev.pcs;
+        let updatedPcs = syncPcSpellSlot(prev.pcs, fullEvent, 1);
 
         // Death save writeback: atomically sync deathSaves to canonical Pc record.
         if (fullEvent.t === "DEATH_SAVES_SET") {
@@ -797,7 +798,9 @@ export const AppStoreProvider = ({ children }: { children: React.ReactNode }) =>
       return {
         ...prev,
         encounters: prev.encounters.map((e) => (e.id === encounterId ? undone : e)),
-        pcs: syncPcDeathSaves(prev.pcs, encounter, undone),
+        pcs: syncPcSpellSlot(
+          syncPcDeathSaves(prev.pcs, encounter, undone), encounter.eventLog.at(-1), -1
+        ),
       };
     });
   }, []);

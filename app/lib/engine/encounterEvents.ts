@@ -48,6 +48,19 @@ export type EncounterEvent =
   | {
       id: string;
       at: string;
+      /** A spell was cast. Undoing it gives the slot back and restores concentration. */
+      t: "SPELL_CAST";
+      participantId: string;
+      name: string;
+      /** 0 when no slot was used. */
+      slotLevel: number;
+      concentration: boolean;
+      /** Whose slot to spend. Left out when the player has already spent it. */
+      pcId?: string;
+    }
+  | {
+      id: string;
+      at: string;
       t: "ROLL_RECORDED";
       /** PC or participant id who made the roll. Omit for DM rolls. */
       actorId?: string;

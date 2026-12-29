@@ -36,6 +36,7 @@ Next task: Player section (party dashboard, character access, controlled DM note
 | Character sheet UI | ✅ Done | Full pen-and-paper style sheet: stats at the top, then columns; on a phone the tabs Stats, Combat, Spells, Feats, Bio, Rolls |
 | Death save tracking | ✅ Done | `DEATH_SAVES_SET` event; 3-success/3-failure circle UI in combat inspector |
 | Attack rolls | ✅ Done | `AttackRoller` in `ActingPanel` and on the player encounter page: app rolls (animated dice) or own dice with tips, choice of target. Rules in `engine/attacks.ts`; monster attacks are read from the stat block text |
+| Spells | ✅ Done | Imported from D&D Beyond (ability, slots, spells, domain spells) or added by hand. `SpellSheet` on both sheets; cast from `AttackRoller` in both combat views. Rules in `engine/spells.ts`, mapping in `data/dndbeyondSpells.ts`. Only facts are stored, never the rules text |
 | Inspiration (combat) | ✅ Done | `Zap` on the row; the DM grants or removes it in the panel for the selected combatant; writes to PC state |
 | Navigation | ✅ Done | `Nav.tsx`: menu on the left on DM pages from 1024px, a dropdown below that. A page puts its own controls in the top bar with `TopBarControls` |
 | D&D Beyond importer | ✅ Done | URL import + `persistToCloud`/`importSource`/`importId` fields on Pc |
@@ -260,6 +261,7 @@ HEAL_APPLIED           (participantId, amount)
 TEMP_HP_SET            (participantId, value)
 CONDITIONS_SET         (participantId, value: string[])  ← replaces whole array
 NOTES_SET              (participantId, value: string)
+SPELL_CAST             (participantId, name, slotLevel, concentration, pcId?)  ← spends the slot on the PC; undo gives it back
 COMBAT_MODE_SET        (mode: "prep" | "live")
 ENCOUNTER_COMPLETED    (notes?)
 ROLL_RECORDED          (mode, context, formula, rawRolls, total)

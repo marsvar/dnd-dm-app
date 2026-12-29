@@ -19,7 +19,8 @@ import type {
   Skills,
   Weapon,
 } from "../models/types";
-import { getAbilityMod, getProficiencyBonus } from "../engine/pcEngine";
+import { getAbilityMod, getProficiencyBonus } from "../engine/pcEngine.ts";
+import { mapDndBeyondSpellcasting } from "./dndbeyondSpells.ts";
 
 // ─── Look-up tables ───────────────────────────────────────────────────────────
 
@@ -512,7 +513,7 @@ export function mapDndBeyondCharacter(raw: any): Omit<Pc, "id"> {
     deathSaves: { successes: 0, failures: 0, stable: false },
     currency,
     features,
-    spellcasting: { spellcastingAbility: null, spellSlots: [] },
+    spellcasting: mapDndBeyondSpellcasting(data),
     weapons,
     personalityTraits: (traits.personalityTraits as string) ?? "",
     ideals: (traits.ideals as string) ?? "",

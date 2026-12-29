@@ -17,6 +17,7 @@ import {
   Textarea,
 } from "./ui";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { addSlots, SpellList, SpellSlots } from "./SpellSheet";
 import {
   ABILITY_ABBREV,
   ALL_SKILLS,
@@ -518,6 +519,24 @@ function AbilitiesTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => void
 }
 
 // ---------------------------------------------------------------------------
+// Tab: Spells
+// ---------------------------------------------------------------------------
+function SpellsTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => void }) {
+  const onAddSlots = addSlots({ pc, up: update });
+  return (
+    <div className="grid items-start gap-6 @2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="space-y-2">
+        <SpellSlots pc={pc} up={update} />
+        {onAddSlots && (
+          <Button variant="outline" className="px-3 py-1" onClick={onAddSlots}>Add slots</Button>
+        )}
+      </div>
+      <SpellList pc={pc} up={update} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Tab: Background & Notes
 // ---------------------------------------------------------------------------
 function BackgroundTab({ pc, update }: { pc: Pc; update: (u: Partial<Pc>) => void }) {
@@ -709,10 +728,12 @@ export function PcDetails({ pc, onUpdate, onRemove, player }: PcDetailsProps) {
         <TabsList>
           <TabsTrigger value="combat">Combat</TabsTrigger>
           <TabsTrigger value="abilities">Abilities &amp; Skills</TabsTrigger>
+          <TabsTrigger value="spells">Spells</TabsTrigger>
           <TabsTrigger value="background">Background</TabsTrigger>
         </TabsList>
         <TabsContent value="combat" className="pt-4"><CombatTab pc={pc} update={update} /></TabsContent>
         <TabsContent value="abilities" className="pt-4"><AbilitiesTab pc={pc} update={update} /></TabsContent>
+        <TabsContent value="spells" className="pt-4"><SpellsTab pc={pc} update={update} /></TabsContent>
         <TabsContent value="background" className="pt-4"><BackgroundTab pc={pc} update={update} /></TabsContent>
       </Tabs>
 

@@ -186,6 +186,9 @@ export function encounterToMarkdown(
           ? `${getName(e.participantId)} is now concentrating`
           : `${getName(e.participantId)} dropped concentration`;
         break;
+      case "SPELL_CAST":
+        text = `${getName(e.participantId)} cast ${e.name}${e.slotLevel ? ` (level ${e.slotLevel} slot)` : ""}`;
+        break;
       // Omitted from combat log:
       case "TURN_ADVANCED":
       case "INITIATIVE_SET":

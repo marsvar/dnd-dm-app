@@ -1,6 +1,7 @@
 import type { DeathSaves, Encounter, EncounterBaseline, Pc } from "../models/types";
 import type { EncounterEvent, EncounterEventInput } from "./encounterEvents";
 import { applyEncounterEvent } from "./applyEncounterEvent.ts";
+import { changeSlotUse } from "./spells.ts";
 
 /** Replays the log on top of the starting snapshot. This is what a reload does. */
 export function rebuildEncounterFromEvents(
@@ -94,4 +95,20 @@ export function syncPcDeathSaves(pcs: Pc[], before: Encounter, after: Encounter)
     const deathSaves = changed.get(pc.id);
     return deathSaves ? { ...pc, deathSaves } : pc;
   });
+}
+
+/** Spends the slot of a cast spell on the character sheet, or gives it back with -1. */
+export function syncPcSpellSlot(pcs: Pc[], event: EncounterEvent | undefined, change: 1 | -1): Pc[] {
+  if (event?.t !== "SPELL_CAST" || !event.pcId || event.slotLevel === 0) return pcs;
+  return pcs.map((pc) =>
+    pc.id === event.pcId
+      ? {
+          ...pc,
+          spellcasting: {
+            ...pc.spellcasting,
+            spellSlots: changeSlotUse(pc.spellcasting.spellSlots, event.slotLevel, change),
+          },
+        }
+      : pc
+  );
 }

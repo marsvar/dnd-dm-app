@@ -5,16 +5,21 @@
  * The result always shows in the same place under the attacks, so nothing jumps.
  * On the DM's combat screen it is judged against the target's AC and the damage can be
  * applied. Players choose a target too, but never see its AC or hit points.
+ *
+ * For a spellcaster the spells take turns with the weapons in the same place. A slot is
+ * used when a spell is cast. More rolls of the same cast, such as the next ray, are free.
  */
 
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Dices, X } from "lucide-react";
 import {
-  attackFormula, attackOutcome, damageDiceFor, damageTotal, diceRange, formatDamage, formatDice,
+  attackFormula, attackOutcome, damageDiceFor, damageTotal, diceRange, formatDamage, formatDice, hasRoll,
   keptD20, neededToHit, rollDice,
   type Attack, type AttackOutcome, type AttackResult, type RolledDie, type RollStyle,
 } from "../lib/engine/attacks";
 import { formatMod } from "../lib/engine/pcEngine";
+import { castableSpells, prefersSpells } from "../lib/engine/spells";
+import type { Pc, SpellSlot } from "../lib/models/types";
 import { useStoredValue } from "../lib/store/useStoredValue";
 import { DiceRoll } from "./DiceRoll";
 import { Button, FieldLabel, Input, Select, cn } from "./ui";
@@ -41,10 +46,15 @@ type AppRoll = {
 
 type OnDamage = (targetId: string, amount: number) => string | null;
 type IsApplied = (eventId: string) => boolean;
-type Applied = { eventId: string | null; text: string };
+type Applied = { eventId: string | null; targetId: string; text: string };
 
 interface Props {
+  /** Weapons, or what a monster's stat block lists. */
   attacks: Attack[];
+  /** The attacker's sheet. Its spells are listed beside the attacks. */
+  caster?: Pc | null;
+  /** The attacker, who is healed when no target is chosen. */
+  self?: AttackTarget | null;
   /** Called once for each finished attack, before any damage is applied. */
   onAttack: (result: AttackResult) => void;
   /** Saves an attack without applying it. Players send it to the DM. */
@@ -57,6 +67,7 @@ interface Props {
   isSteady?: boolean;
   /** Only the DM applies damage. Returns the id of the damage event. */
   onDamage?: OnDamage;
+  onHeal?: OnDamage;
   /** False once the damage event is undone, so the damage can be applied again. */
   isApplied?: IsApplied;
   /** Shown on attacks the DM typed in. */
@@ -69,8 +80,8 @@ export function useDiceMode() {
 }
 
 export function AttackRoller({
-  attacks, onAttack, saveLabel = "Save roll", targets, target: givenTarget, isSteady = false,
-  onDamage, isApplied, onRemove, removableIds = [],
+  attacks, caster, self, onAttack, saveLabel = "Save roll", targets, target: givenTarget, isSteady = false,
+  onDamage, onHeal, isApplied, onRemove, removableIds = [],
 }: Props) {
   const [mode, setMode] = useDiceMode();
   const [style, setStyle] = useState<RollStyle>("normal");
@@ -79,13 +90,45 @@ export function AttackRoller({
   const [ownId, setOwnId] = useState<string | null>(null);
   const targetFieldId = useId();
 
-  const target = givenTarget ?? targets?.find((t) => t.id === targetId) ?? null;
-  const ownAttack = attacks.find((a) => a.id === ownId) ?? null;
-  const resultBase = (attack: Attack) => ({
-    name: attack.name, targetId: target?.id ?? null, targetName: target?.name ?? null,
-  });
+  const [slotLevel, setSlotLevel] = useState<number | null>(null);
+  /** The spell the open form belongs to, once its slot is used. Later rolls are part of that cast. */
+  const [ownCast, setOwnCast] = useState<Attack | null>(null);
+  const [castCount, setCastCount] = useState(0);
 
-  const rollInApp = (attack: Attack) => {
+  const spells = caster ? castableSpells(caster, slotLevel) : [];
+  const [pickedList, setPickedList] = useState<"spells" | "weapons" | null>(null);
+  const startList = caster && spells.length > 0 && (attacks.length === 0 || prefersSpells(caster)) ? "spells" : "weapons";
+  const isSpellList = spells.length > 0 && (pickedList ?? startList) === "spells";
+  const listed = isSpellList ? spells : attacks;
+
+  const target = givenTarget ?? targets?.find((t) => t.id === targetId) ?? null;
+  const targetOf = (attack: Attack) => target ?? (attack.spell?.isHealing ? self ?? null : null);
+  const applyOf = (attack: Attack) => (attack.spell?.isHealing ? onHeal : onDamage);
+
+  const liveOwn = listed.find((a) => a.id === ownId) ?? null;
+  const ownAttack = liveOwn && (ownCast ?? liveOwn);
+
+  const report = (
+    attack: Attack,
+    rolls: Pick<AttackResult, "mode" | "attack" | "damage">,
+    isRepeat: boolean
+  ) => {
+    const to = targetOf(attack);
+    const { spell } = attack;
+    onAttack({
+      name: attack.name,
+      targetId: to?.id ?? null,
+      targetName: to?.name ?? null,
+      ...rolls,
+      ...(spell && {
+        spell: { slotLevel: spell.slotLevel, concentration: spell.concentration, save: spell.save, isHealing: spell.isHealing },
+        isRepeat,
+      }),
+    });
+    if (!isRepeat) setSlotLevel(null);
+  };
+
+  const rollInApp = (attack: Attack, isRepeat = false) => {
     const d20s =
       attack.toHit === null
         ? []
@@ -95,28 +138,43 @@ export function AttackRoller({
     const damageDice = rollDice(damage.dice, Math.random);
     setRoll((prev) => ({ key: (prev?.key ?? 0) + 1, attack, style, d20s, damageDice }));
 
-    onAttack({
-      ...resultBase(attack),
+    const hasDamage = !attack.spell || damage.dice.length > 0 || damage.bonus > 0;
+    report(attack, {
       mode: "digital",
       attack: attack.toHit === null || kept === null
         ? null
         : { formula: attackFormula(attack.toHit, style), rawRolls: d20s, total: kept + attack.toHit, d20: kept },
-      damage: {
-        formula: formatDamage(damage),
-        rawRolls: damageDice.map((d) => d.value),
-        total: damageTotal(damage, sum(damageDice)),
-      },
-    });
+      damage: hasDamage
+        ? {
+            formula: formatDamage(damage),
+            rawRolls: damageDice.map((d) => d.value),
+            total: damageTotal(damage, sum(damageDice)),
+          }
+        : null,
+    }, isRepeat);
   };
+
+  const pick = (attack: Attack) => {
+    setOwnCast(null);
+    if (mode === "app" || !hasRoll(attack)) {
+      setOwnId(null);
+      rollInApp(attack);
+    } else {
+      setOwnId(ownId === attack.id ? null : attack.id);
+    }
+  };
+
+  // With your own dice, only a spell without any dice shows as a result from the app.
+  const shownRoll = roll && (mode === "app" || (!ownAttack && !hasRoll(roll.attack))) ? roll : null;
 
   // With many attacks the result can sit below the edge, most of all on a phone.
   const resultRef = useRef<HTMLElement>(null);
-  const resultKey = mode === "app" ? roll?.key : ownAttack?.id;
+  const resultKey = shownRoll ? shownRoll.key : ownAttack?.id;
   useEffect(() => {
     if (resultKey !== undefined) resultRef.current?.scrollIntoView({ block: "nearest" });
   }, [resultKey]);
 
-  const hasResult = mode === "app" ? roll !== null : ownAttack !== null;
+  const hasResult = shownRoll !== null || (mode === "own" && ownAttack !== null);
 
   return (
     <div className="space-y-2">
@@ -151,6 +209,24 @@ export function AttackRoller({
         />
       </div>
 
+      {spells.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Choice
+            label="What to use"
+            value={isSpellList ? "spells" : "weapons"}
+            onChange={setPickedList}
+            options={[["spells", "Spells"], ["weapons", "Weapons"]]}
+            className="flex-[1_1_8.5rem]"
+          />
+          {isSpellList && caster && (
+            <SlotPicker slots={caster.spellcasting.spellSlots} value={slotLevel} onChange={setSlotLevel} />
+          )}
+        </div>
+      )}
+
+      {isSpellList ? (
+        <SpellList spells={spells} openId={mode === "own" ? ownId : null} isRolledByApp={mode === "app"} onPick={pick} />
+      ) : (
       <ul className={cn("grid gap-1.5", isSteady && "max-md:grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))]")}>
         {attacks.map((attack) => {
           const isOpen = mode === "own" && ownId === attack.id;
@@ -161,7 +237,7 @@ export function AttackRoller({
                 type="button"
                 aria-label={`${verb} ${attack.name}, ${attack.summary}`}
                 aria-expanded={mode === "own" ? isOpen : undefined}
-                onClick={() => (mode === "app" ? rollInApp(attack) : setOwnId(isOpen ? null : attack.id))}
+                onClick={() => pick(attack)}
                 className={cn(
                   "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border bg-surface-strong px-2.5 py-1 text-left transition-colors hover:border-accent",
                   isOpen ? "border-accent" : "border-line"
@@ -197,6 +273,7 @@ export function AttackRoller({
           );
         })}
       </ul>
+      )}
 
       {(isSteady || hasResult) && (
         <section
@@ -206,26 +283,158 @@ export function AttackRoller({
         >
           {!hasResult && (
             <p className="text-center text-sm text-muted">
-              {mode === "app" ? "The roll shows here." : "Pick an attack, then enter your dice here."}
+              {mode === "app" ? "The roll shows here." : `Pick ${isSpellList ? "a spell" : "an attack"}, then enter your dice here.`}
             </p>
           )}
-          {mode === "app" && roll && (
-            <AppRollResult key={roll.key} roll={roll} target={target} onDamage={onDamage} isApplied={isApplied} />
+          {shownRoll && (
+            hasRoll(shownRoll.attack) ? (
+              <AppRollResult
+                key={shownRoll.key}
+                roll={shownRoll}
+                target={targetOf(shownRoll.attack)}
+                onApply={applyOf(shownRoll.attack)}
+                isApplied={isApplied}
+              />
+            ) : (
+              <div role="status">
+                <p className="text-base font-bold text-foreground">{shownRoll.attack.name} is cast</p>
+                <p className="text-sm text-muted">{shownRoll.attack.summary}</p>
+              </div>
+            )
+          )}
+          {shownRoll && (shownRoll.attack.spell?.slotLevel ?? 0) > 0 && hasRoll(shownRoll.attack) && (
+            <CastNote level={shownRoll.attack.spell!.slotLevel} action="Roll again" onClick={() => rollInApp(shownRoll.attack, true)} />
           )}
           {mode === "own" && ownAttack && (
             <OwnDiceForm
-              key={ownAttack.id}
+              key={`${ownAttack.id}-${castCount}`}
               attack={ownAttack}
               style={style}
-              target={target}
-              onDamage={onDamage}
+              target={targetOf(ownAttack)}
+              onApply={applyOf(ownAttack)}
               isApplied={isApplied}
               saveLabel={saveLabel}
-              onAttack={(rolls) => onAttack({ ...resultBase(ownAttack), mode: "manual", ...rolls })}
+              onAttack={(rolls) => {
+                report(ownAttack, { mode: "manual", ...rolls }, ownCast !== null);
+                if (ownAttack.spell?.slotLevel) setOwnCast(ownAttack);
+              }}
+            />
+          )}
+          {mode === "own" && ownCast?.spell && ownAttack && (
+            <CastNote
+              level={ownCast.spell.slotLevel}
+              action="New cast"
+              isDisabled={!liveOwn?.spell?.hasSlot}
+              onClick={() => {
+                setOwnCast(null);
+                setCastCount((n) => n + 1);
+              }}
             />
           )}
         </section>
       )}
+    </div>
+  );
+}
+
+/** Choosing a slot casts every spell that fits with it. Pressing it again goes back to the spell's own level. */
+function SlotPicker({
+  slots, value, onChange,
+}: {
+  slots: SpellSlot[];
+  value: number | null;
+  onChange: (level: number | null) => void;
+}) {
+  const levels = slots.filter((s) => s.total > 0);
+  if (!levels.length) return null;
+  return (
+    <div role="group" aria-label="Spell slots" className="flex min-w-0 flex-wrap items-center gap-1">
+      <span className="mr-0.5 text-sm text-muted">Slots</span>
+      {levels.map(({ level, total, used }) => {
+        const left = total - used;
+        const isOn = value === level;
+        const label = `Level ${level} slots, ${left} of ${total} left`;
+        return (
+          <button
+            key={level}
+            type="button"
+            aria-pressed={isOn}
+            aria-label={label}
+            title={`${label}. Choose to cast with this level.`}
+            disabled={left === 0}
+            onClick={() => onChange(isOn ? null : level)}
+            className={cn(
+              "min-h-10 rounded-lg border px-2 text-sm disabled:opacity-50",
+              isOn ? "border-accent bg-accent text-[color:var(--on-accent)]" : "border-line bg-surface-strong text-foreground hover:border-accent"
+            )}
+          >
+            Lv {level} <b className="font-mono">{left}/{total}</b>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Two narrow columns, so a long spell list still leaves room for the result. */
+function SpellList({
+  spells, openId, isRolledByApp, onPick,
+}: {
+  spells: Attack[];
+  openId: string | null;
+  isRolledByApp: boolean;
+  onPick: (spell: Attack) => void;
+}) {
+  return (
+    <ul className="grid grid-cols-2 gap-1.5">
+      {spells.map((attack) => {
+        const spell = attack.spell!;
+        const isOpen = attack.id === openId;
+        const slotText = !spell.hasSlot
+          ? `no level ${spell.slotLevel} slots`
+          : spell.slotLevel > spell.level ? `level ${spell.slotLevel} slot` : "";
+        const detail = [slotText, attack.summary].filter(Boolean).join(", ");
+        return (
+          <li key={attack.id} className="flex min-w-0">
+            <button
+              type="button"
+              disabled={!spell.hasSlot && !isOpen}
+              aria-expanded={isRolledByApp || !hasRoll(attack) ? undefined : isOpen}
+              aria-label={`Cast ${attack.name}, ${spell.level ? `level ${spell.level}` : "cantrip"}, ${detail}`}
+              title={detail}
+              onClick={() => onPick(attack)}
+              className={cn(
+                "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border bg-surface-strong px-2 py-1 text-left transition-colors hover:border-accent disabled:opacity-50 disabled:hover:border-line",
+                isOpen ? "border-accent" : "border-line"
+              )}
+            >
+              <span aria-hidden className="w-3 shrink-0 text-center font-mono text-sm font-bold text-accent">
+                {spell.level || "C"}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-base font-bold leading-tight text-foreground">{attack.name}</span>
+                <span className="block truncate text-sm leading-tight text-muted">{detail}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function CastNote({
+  level, action, isDisabled, onClick,
+}: {
+  level: number;
+  action: string;
+  isDisabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <div className="mt-1.5 flex items-center justify-between gap-2 text-sm text-muted">
+      <span>Level {level} slot used. More rolls are free.</span>
+      <Button variant="outline" className="min-h-10 shrink-0 px-3 py-1" disabled={isDisabled} onClick={onClick}>{action}</Button>
     </div>
   );
 }
@@ -255,11 +464,11 @@ export function Outcome({ outcome, ac }: { outcome: AttackOutcome; ac: number | 
 }
 
 function AppRollResult({
-  roll, target, onDamage, isApplied,
+  roll, target, onApply, isApplied,
 }: {
   roll: AppRoll;
   target: AttackTarget | null;
-  onDamage?: OnDamage;
+  onApply?: OnDamage;
   isApplied?: IsApplied;
 }) {
   const [isSettled, setIsSettled] = useState(false);
@@ -288,17 +497,19 @@ function AppRollResult({
               ({kept} {formatMod(attack.toHit)})
             </span>
           )}
+          {attack.spell?.save && <SaveNote save={attack.spell.save} />}
           <span className={cn("text-sm text-muted", outcome === "miss" && "opacity-60")}>
-            Damage <b className="font-mono text-xl text-foreground">{damage}</b>
+            {attack.spell?.isHealing ? "Healing" : "Damage"} <b className="font-mono text-xl text-foreground">{damage}</b>
           </span>
           <Outcome outcome={outcome} ac={target?.ac ?? null} />
         </div>
-        {onDamage && (
+        {onApply && (
           <ApplyDamage
+            attack={attack}
             amount={damage}
             target={target}
             isMiss={outcome === "miss"}
-            onDamage={onDamage}
+            onApply={onApply}
             isApplied={isApplied}
           />
         )}
@@ -307,30 +518,47 @@ function AppRollResult({
   );
 }
 
+const SaveNote = ({ save }: { save: string }) => (
+  <span className="text-sm text-muted">Save <b className="text-base text-foreground">{save}</b></span>
+);
+
+/** One roll that may land on several targets, such as Fireball. */
+const canSpread = (attack: Attack) => attack.spell !== undefined && attack.toHit === null;
+
+const applyTexts = (attack: Attack, target: AttackTarget, amount: number) =>
+  attack.spell?.isHealing
+    ? { button: `Heal ${target.name} ${amount}`, done: `${target.name} regained ${amount} HP.` }
+    : { button: `Apply ${amount} to ${target.name}`, done: `${amount} damage applied to ${target.name}.` };
+
 const isUndone = (applied: Applied | null, isApplied?: IsApplied) =>
   Boolean(applied?.eventId && isApplied && !isApplied(applied.eventId));
 
 /** The app suggests, the DM decides: a miss can still be applied. */
 function ApplyDamage({
-  amount, target, isMiss, onDamage, isApplied,
+  attack, amount, target, isMiss, onApply, isApplied,
 }: {
+  attack: Attack;
   amount: number;
   target: AttackTarget | null;
   isMiss: boolean;
-  onDamage: OnDamage;
+  onApply: OnDamage;
   isApplied?: IsApplied;
 }) {
-  const [applied, setApplied] = useState<Applied | null>(null);
-  if (applied && !isUndone(applied, isApplied)) {
-    return <p role="status" className="text-sm font-bold text-foreground">{applied.text}</p>;
+  const [applied, setApplied] = useState<Applied[]>([]);
+  const standing = applied.filter((a) => !isUndone(a, isApplied));
+  const shown = canSpread(attack) ? standing.find((a) => a.targetId === target?.id) : standing.at(-1);
+  if (shown) return <p role="status" className="text-sm font-bold text-foreground">{shown.text}</p>;
+
+  const isHealing = attack.spell?.isHealing;
+  if (!target) {
+    return <p className="text-sm text-muted">Choose a target to apply the {isHealing ? "healing" : "damage"}.</p>;
   }
-  if (!target) return <p className="text-sm text-muted">Choose a target to apply the damage.</p>;
   if (amount <= 0) return <p className="text-sm text-muted">No damage to apply.</p>;
 
-  const half = Math.floor(amount / 2);
+  const half = isHealing ? 0 : Math.floor(amount / 2);
   const deal = (n: number) => {
-    const eventId = onDamage(target.id, n);
-    setApplied({ eventId, text: `${n} damage applied to ${target.name}.` });
+    const eventId = onApply(target.id, n);
+    setApplied([...standing, { eventId, targetId: target.id, text: applyTexts(attack, target, n).done }]);
   };
   return (
     <div className="flex flex-wrap gap-2">
@@ -340,7 +568,7 @@ function ApplyDamage({
         onClick={() => deal(amount)}
       >
         <span className="truncate">
-          {isMiss ? `Apply ${amount} anyway` : `Apply ${amount} to ${target.name}`}
+          {isMiss ? `Apply ${amount} anyway` : applyTexts(attack, target, amount).button}
         </span>
       </Button>
       {half > 0 && (
@@ -353,14 +581,14 @@ function ApplyDamage({
 }
 
 function OwnDiceForm({
-  attack, style, target, saveLabel, onAttack, onDamage, isApplied,
+  attack, style, target, saveLabel, onAttack, onApply, isApplied,
 }: {
   attack: Attack;
   style: RollStyle;
   target: AttackTarget | null;
   saveLabel: string;
   onAttack: (rolls: Pick<AttackResult, "attack" | "damage">) => void;
-  onDamage?: OnDamage;
+  onApply?: OnDamage;
   isApplied?: IsApplied;
 }) {
   const [d20Text, setD20Text] = useState("");
@@ -371,6 +599,12 @@ function OwnDiceForm({
   const [isDamageSaved, setIsDamageSaved] = useState(false);
   const [applied, setApplied] = useState<(Applied & { d20Text: string; damageText: string }) | null>(null);
   const id = useId();
+
+  // The same roll can be applied to the next target.
+  if (canSpread(attack) && applied && done && target && target.id !== applied.targetId) {
+    setApplied(null);
+    setDone(null);
+  }
 
   // Undo brings the numbers back, so the DM can pick another target or half damage.
   if (applied && isUndone(applied, isApplied)) {
@@ -397,6 +631,7 @@ function OwnDiceForm({
     ? damageTotal(attack.damage, 0)
     : isDamageValid ? damageTotal(attack.damage, diceSum) : null;
   const { bonus } = attack.damage;
+  const isHealing = attack.spell?.isHealing;
 
   const isMiss = outcome === "miss";
   const isMissOnly = isMiss && !isDamageValid;
@@ -416,11 +651,15 @@ function OwnDiceForm({
       setDone("Attack roll saved. Enter the damage dice if it hits.");
       return;
     }
-    if (dealt !== null && target && onDamage) {
-      const eventId = onDamage(target.id, dealt);
-      const text = `${dealt} damage applied to ${target.name}.`;
-      setApplied({ eventId, text, d20Text, damageText });
+    if (dealt !== null && target && onApply) {
+      const eventId = onApply(target.id, dealt);
+      const text = applyTexts(attack, target, dealt).done;
+      setApplied({ eventId, targetId: target.id, text, d20Text, damageText });
       setDone(text);
+      if (canSpread(attack)) {
+        setIsDamageSaved(true);
+        return;
+      }
     } else {
       setDone("Done. Enter new numbers to attack again.");
     }
@@ -430,7 +669,7 @@ function OwnDiceForm({
     setIsDamageSaved(false);
   };
 
-  const canApply = Boolean(target && onDamage) && damage !== null && damage > 0 && !isMissOnly;
+  const canApply = Boolean(target && onApply) && damage !== null && damage > 0 && !isMissOnly;
   const hasEntry = (isD20Valid && !isAttackSaved) || (isDamageValid && !isDamageSaved);
 
   const submit = (e: FormEvent) => {
@@ -456,6 +695,7 @@ function OwnDiceForm({
 
   return (
     <form onSubmit={submit} className="space-y-2">
+      {attack.spell?.save && <p><SaveNote save={attack.spell.save} /></p>}
       <div className={cn("grid items-end gap-3", toHit !== null && dice.length > 0 && "grid-cols-2")}>
       {toHit !== null && (
         <Step
@@ -502,12 +742,14 @@ function OwnDiceForm({
           }
           result={
             isDamageValid && (
-              <><b className="font-mono text-xl text-foreground">{damage}</b> damage</>
+              <><b className="font-mono text-xl text-foreground">{damage}</b> {isHealing ? "healing" : "damage"}</>
             )
           }
         />
       ) : (
-        <p className="text-sm text-foreground">Damage is always <b>{damage}</b>, with no dice to roll.</p>
+        attack.damage.bonus > 0 || !attack.spell ? (
+          <p className="text-sm text-foreground">Damage is always <b>{damage}</b>, with no dice to roll.</p>
+        ) : null
       )}
       </div>
 
@@ -520,10 +762,10 @@ function OwnDiceForm({
             <>
               <Button type="submit" variant={isMiss ? "outline" : "primary"} className="min-h-10 min-w-0 flex-1">
                 <span className="truncate">
-                  {isMiss ? `Apply ${damage} anyway` : `Apply ${damage} to ${target!.name}`}
+                  {isMiss ? `Apply ${damage} anyway` : applyTexts(attack, target!, damage!).button}
                 </span>
               </Button>
-              {damage! > 1 && (
+              {damage! > 1 && !isHealing && (
                 <Button variant="outline" type="button" className="min-h-10 shrink-0" onClick={() => finish(Math.floor(damage! / 2))}>
                   Half ({Math.floor(damage! / 2)})
                 </Button>
@@ -531,7 +773,7 @@ function OwnDiceForm({
             </>
           ) : (
             <Button type="submit" disabled={!hasEntry} className="min-h-10 flex-1 disabled:opacity-40">
-              {isMissOnly && onDamage ? "Save miss" : saveLabel}
+              {isMissOnly && onApply ? "Save miss" : saveLabel}
             </Button>
           )}
         </div>
